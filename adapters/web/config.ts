@@ -29,6 +29,14 @@ export interface ShopConfig {
   /** Owner pause switch (settings `shop.paused` = "1"): when on, new
    *  orders are refused with SHOP_PAUSED until the owner re-opens (§6.3). */
   paused: boolean;
+  /**
+   * Public base URL for links sent to customers (e.g. the order and
+   * answer links in WeChat replies). From settings `shop.public_base_url`;
+   * empty means "derive from the request's own origin" (correct when
+   * the Worker is reached on its public domain). Never a shop domain
+   * hardcoded in code — see DESIGN.md §2.2.
+   */
+  publicBaseUrl: string;
 }
 
 /** Generic fulfilment-mode labels (framework UI copy, not shop identity). */
@@ -59,6 +67,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   fulfillmentModes: ["pickup"],
   limits: {},
   paused: false,
+  publicBaseUrl: "",
 };
 
 function parseModes(raw: string | null): string[] | null {
@@ -110,6 +119,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
       max_orders_per_min: parsePositiveInt(pick("limits.max_orders_per_min")),
     },
     paused: pick("shop.paused") === "1",
+    publicBaseUrl: pick("shop.public_base_url") ?? "",
   };
 }
 

@@ -185,6 +185,71 @@ export interface ShopDb {
   countFailedAnswers(): Promise<number>;
   getLatestWxMessageAt(): Promise<number | null>;
   getLatestReportRun(): Promise<{ shop_date: string; status: string; sent_at: number | null } | null>;
+  // --- WeChat Official Account (M4) ---------------------------------------
+  /** Finds a previously processed callback by its dedup key (MsgId, or
+   *  the event composite key). Null when this delivery is new. */
+  getWxMessageByDedupKey(dedup_key: string): Promise<WxMessageRow | null>;
+  /** Inserts one wx_messages row (plain INSERT — a duplicate dedup_key
+   *  throws DbConflictError so the caller can replay the stored reply). */
+  insertWxMessage(input: WxMessageInput): Promise<void>;
+  /** Writes the dedup row + (for long answers) the answers row + the
+   *  ai_tasks row in ONE D1 batch() — atomic: a dedup conflict rolls
+   *  the whole batch back and throws DbConflictError. */
+  insertWxMessageWithAnswer(
+    input: WxMessageInput,
+    answer: AnswerInput | null,
+    task: AiTaskInput | null,
+  ): Promise<void>;
+  /** Finds an answer by the hash of its 128-bit URL token. */
+  getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null>;
+  /** Increments an answer's view counter (ready-state reads only). */
+  bumpAnswerViewCount(token_hash: string): Promise<void>;
+}
+
+/** One row of wx_messages (DESIGN.md §6.2). reply_body holds the
+ *  plaintext reply XML so a WeChat retry re-encrypts the SAME reply;
+ *  the literal string "success" marks a no-reply delivery. */
+export interface WxMessageRow {
+  msg_id: string;
+  dedup_key: string;
+  openid_hash: string;
+  msg_type: string | null;
+  content: string | null;
+  answer_id: string | null;
+  reply_body: string | null;
+  received_at: number;
+  status: string;
+}
+
+export type WxMessageInput = WxMessageRow;
+
+/**
+ * One answers row. The URL carries a single 128-bit token and only its
+ * hash is stored (DESIGN.md §4.4, Claude P0-6: drop the second
+ * identifier) — so `id` and `token_hash` hold the SAME hash value.
+ */
+export interface AnswerInput {
+  id: string;
+  openid_hash: string;
+  question: string | null;
+  token_hash: string;
+  status: "pending" | "ready" | "failed" | "expired";
+  created_at: number;
+  expires_at: number;
+}
+
+export interface AnswerRow extends AnswerInput {
+  body: string | null;
+  view_count: number;
+}
+
+/** One ai_tasks row (M6 consumes `pending` rows from the Queue path). */
+export interface AiTaskInput {
+  task_id: string;
+  openid_hash: string;
+  question: string;
+  answer_id: string;
+  created_at: number;
 }
 
 /** A product as written by /admin (validated with core/menu.ts first). */
@@ -791,6 +856,119 @@ export class D1ShopDb implements ShopDb {
     return row?.t ?? null;
   }
 
+  // --- WeChat Official Account (M4) ---------------------------------------
+
+  async getWxMessageByDedupKey(dedup_key: string): Promise<WxMessageRow | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT msg_id, dedup_key, openid_hash, msg_type, content, answer_id, " +
+          "reply_body, received_at, status FROM wx_messages WHERE dedup_key = ?",
+      )
+      .bind(dedup_key)
+      .first<WxMessageRow>();
+    return row ?? null;
+  }
+
+  async insertWxMessage(input: WxMessageInput): Promise<void> {
+    try {
+      await this.db
+        .prepare(
+          "INSERT INTO wx_messages (msg_id, dedup_key, openid_hash, msg_type, content, " +
+            "answer_id, reply_body, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          input.msg_id,
+          input.dedup_key,
+          input.openid_hash,
+          input.msg_type,
+          input.content,
+          input.answer_id,
+          input.reply_body,
+          input.received_at,
+          input.status,
+        )
+        .run();
+    } catch (e) {
+      throw asDbConflict(e);
+    }
+  }
+
+  async insertWxMessageWithAnswer(
+    input: WxMessageInput,
+    answer: AnswerInput | null,
+    task: AiTaskInput | null,
+  ): Promise<void> {
+    const statements: D1PreparedStatement[] = [
+      this.db
+        .prepare(
+          "INSERT INTO wx_messages (msg_id, dedup_key, openid_hash, msg_type, content, " +
+            "answer_id, reply_body, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          input.msg_id,
+          input.dedup_key,
+          input.openid_hash,
+          input.msg_type,
+          input.content,
+          input.answer_id,
+          input.reply_body,
+          input.received_at,
+          input.status,
+        ),
+    ];
+    if (answer) {
+      statements.push(
+        this.db
+          .prepare(
+            "INSERT INTO answers (id, openid_hash, question, body, token_hash, status, " +
+              "created_at, expires_at, view_count) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 0)",
+          )
+          .bind(
+            answer.id,
+            answer.openid_hash,
+            answer.question,
+            answer.token_hash,
+            answer.status,
+            answer.created_at,
+            answer.expires_at,
+          ),
+      );
+    }
+    if (task) {
+      statements.push(
+        this.db
+          .prepare(
+            "INSERT INTO ai_tasks (task_id, openid_hash, question, answer_id, status, " +
+              "attempts, created_at, finished_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, NULL)",
+          )
+          .bind(task.task_id, task.openid_hash, task.question, task.answer_id, task.created_at),
+      );
+    }
+    try {
+      await this.db.batch(statements);
+    } catch (e) {
+      throw asDbConflict(e);
+    }
+  }
+
+  async getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT id, openid_hash, question, body, token_hash, status, created_at, " +
+          "expires_at, view_count FROM answers WHERE token_hash = ?",
+      )
+      .bind(token_hash)
+      .first<AnswerRow>();
+    return row ?? null;
+  }
+
+  async bumpAnswerViewCount(token_hash: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE answers SET view_count = view_count + 1 WHERE token_hash = ?")
+      .bind(token_hash)
+      .run();
+  }
+
   async getLatestReportRun(): Promise<{
     shop_date: string;
     status: string;
@@ -834,6 +1012,9 @@ export class MemoryShopDb implements ShopDb {
   private readonly identities = new Set<string>();
   private readonly outbox: OutboxRow[] = [];
   private nextOutboxId = 1;
+  private readonly wxMessages = new Map<string, WxMessageRow>();
+  private readonly answers = new Map<string, AnswerRow>();
+  private readonly aiTasks = new Map<string, AiTaskInput>();
 
   constructor(seed?: { settings?: Record<string, string>; products?: ProductRow[] }) {
     for (const [k, v] of Object.entries(seed?.settings ?? {})) this.settings.set(k, v);
@@ -1125,11 +1306,64 @@ export class MemoryShopDb implements ShopDb {
   }
 
   async countFailedAnswers(): Promise<number> {
-    return 0; // No answers table rows in the memory fake (M6 owns answers).
+    return [...this.answers.values()].filter((a) => a.status === "failed").length;
   }
 
   async getLatestWxMessageAt(): Promise<number | null> {
-    return null; // No WeChat callback yet (M4).
+    let latest: number | null = null;
+    for (const row of this.wxMessages.values()) {
+      if (latest === null || row.received_at > latest) latest = row.received_at;
+    }
+    return latest;
+  }
+
+  // --- WeChat Official Account (M4) ---------------------------------------
+
+  async getWxMessageByDedupKey(dedup_key: string): Promise<WxMessageRow | null> {
+    const row = this.wxMessages.get(dedup_key);
+    return row ? { ...row } : null;
+  }
+
+  async insertWxMessage(input: WxMessageInput): Promise<void> {
+    if (this.wxMessages.has(input.dedup_key) || [...this.wxMessages.values()].some((r) => r.msg_id === input.msg_id)) {
+      throw new DbConflictError(`Duplicate wx_messages dedup_key: ${input.dedup_key}`);
+    }
+    this.wxMessages.set(input.dedup_key, { ...input });
+  }
+
+  async insertWxMessageWithAnswer(
+    input: WxMessageInput,
+    answer: AnswerInput | null,
+    task: AiTaskInput | null,
+  ): Promise<void> {
+    // Emulate the atomic batch: check every conflict before writing any row.
+    if (this.wxMessages.has(input.dedup_key) || [...this.wxMessages.values()].some((r) => r.msg_id === input.msg_id)) {
+      throw new DbConflictError(`Duplicate wx_messages dedup_key: ${input.dedup_key}`);
+    }
+    if (answer && this.answers.has(answer.token_hash)) {
+      throw new DbConflictError(`Duplicate answers token_hash: ${answer.token_hash}`);
+    }
+    if (answer && [...this.answers.values()].some((a) => a.id === answer.id)) {
+      throw new DbConflictError(`Duplicate answers id: ${answer.id}`);
+    }
+    // M6 consumes pending ai_tasks rows (no list API yet); stored for parity.
+    this.wxMessages.set(input.dedup_key, { ...input });
+    if (answer) {
+      this.answers.set(answer.token_hash, { ...answer, body: null, view_count: 0 });
+    }
+    if (task) {
+      this.aiTasks.set(task.task_id, { ...task });
+    }
+  }
+
+  async getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null> {
+    const row = this.answers.get(token_hash);
+    return row ? { ...row } : null;
+  }
+
+  async bumpAnswerViewCount(token_hash: string): Promise<void> {
+    const row = this.answers.get(token_hash);
+    if (row) row.view_count += 1;
   }
 
   async getLatestReportRun(): Promise<{
