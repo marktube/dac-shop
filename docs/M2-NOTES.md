@@ -126,3 +126,14 @@ M1 占位入口，M2 部署后 `/__health` 才恢复 200。
 - Q9 送餐到工位最少信息：仍未定；M2 不强制要求姓名/电话/工位号，缺
   工位号的送餐单也能下（店员在管理页可见缺失）；联系方式默认只留到
   订单完成送餐（清理任务属 M3 运营，M2 未建清理 cron）。
+
+## 线上部署验证（2026-12-02 00:17 CST，已通过）
+
+- 迁移 0002 与种子经 D1 REST API 写入线上库（0002 6/6，种子 22/22；wrangler
+  拿不到 vault token，所以不用 `wrangler d1 migrations apply/execute`，见
+  docs/m0-spike.md 的 surrogate 模式；脚本 /tmp/cf-apply.py，未进仓库）。
+- 远程核对：settings 13 条、products 9 条（13–18 元）、新列齐全。
+- main 推到 8a54134 后自动部署出版本 4；线上实测：`/__health` 200、
+  `/api/menu` 9 款、`POST /api/orders` 201（取餐号 001，Dirty ¥17）、
+  `/o/:token` 200、取消 200 全通过；测试单已从 D1 清掉（orders 回到 0），
+  但 `order_counters` 当天计数停在 1，下一单取餐号从 002 起。
