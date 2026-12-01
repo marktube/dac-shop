@@ -186,3 +186,16 @@ npm run check   # 防泄漏
   随 `/b/` 延期，未混用。
 - 任务写“GET signature 绝不用于 POST”，M4 在 POST 里只认 `msg_signature`，
   且明文模式回 400（不是 200 `success`）；GET 验证失败回 403。
+
+## 线上部署验证（2026-12-02 00:40 CST，已通过）
+
+- 4 个 Secret 经 Cloudflare REST API 设置（`WECHAT_TOKEN` /
+  `WECHAT_APPID` / `WECHAT_ENCODING_AES_KEY` 从板上凭证文件提取，
+  `OPENID_HMAC_SECRET` 新生成；wrangler 拿不到 vault token，见
+  docs/m0-spike.md 的 surrogate 模式；中转文件已 shred）。
+  `WECHAT_GH_ID` 未设（可选，未设则不校验 ToUserName）。
+- main 推到 cf5fca1 后自动部署；线上实测：GET 验签回 echostr、
+  错签名 403、未知 `/a/` 404、`/__health` 200。
+- 切流（M5）未做：公众号后台回调地址仍指向板上隧道，需店主在公众
+  号控制台把 URL 改为 `https://dac.liuyc.uk/wechat`（同 Token/AESKey，
+  安全模式），板上脚本留作回滚。
