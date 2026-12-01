@@ -1,0 +1,130 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
+import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+
+function freshDb(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
+  return db;
+}
+
+test("seed: migrations 0001+0002 build 16 tables with the M2 columns", () => {
+  const db = freshDb();
+  const tables = db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .all() as { name: string }[];
+  assert.equal(tables.length, 16);
+  const cols = (table: string): string[] =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  for (const col of ["name_en", "badge", "tags", "description"]) {
+    assert.ok(cols("products").includes(col), `products missing ${col}`);
+  }
+  assert.ok(cols("order_items").includes("note"), "order_items missing note");
+  assert.ok(cols("orders").includes("requested_text"), "orders missing requested_text");
+  // The pickup-number guard survives the migration.
+  const unique = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'")
+    .get() as { sql: string };
+  assert.match(unique.sql, /UNIQUE\(order_date, pickup_no\)/);
+});
+
+test("seed: DAC menu flattens to 9 validated products with per-drink constraints", () => {
+  const menu = JSON.parse(readFileSync(`${ROOT}examples/dac/seed/menu.json`, "utf8"));
+  const products = productsFromSeedMenu(menu);
+  assert.equal(products.length, 9);
+  assert.deepEqual(
+    products.map((p) => p.product_id),
+    [
+      "geisha-sparkling-americano",
+      "geisha-dirty",
+      "geisha-village-latte",
+      "geisha-citrus-latte",
+      "chayanyuese-limited",
+      "blue-bottle-latte",
+      "percent-collab-latte",
+      "orange-c-americano",
+      "banana-latte",
+    ],
+  );
+  const byId = Object.fromEntries(products.map((p) => [p.product_id, p]));
+  // Prices are CNY fen (owner decision 2026-12-01: PR numbers taken as yuan).
+  assert.equal(byId["geisha-sparkling-americano"].price_amount, 1800);
+  assert.equal(byId["orange-c-americano"].price_amount, 1300);
+  // Dirty: no ice group, sweetness fixed to no-sugar.
+  const dirty = byId["geisha-dirty"];
+  assert.deepEqual(
+    dirty.option_groups.map((g) => g.id),
+    ["temperature", "sweetness"],
+  );
+  assert.deepEqual(
+    dirty.option_groups[1].options.map((o) => o.id),
+    ["no-sugar"],
+  );
+  // Tea-collab and banana latte: no no-sugar option.
+  for (const id of ["chayanyuese-limited", "banana-latte"]) {
+    const sweet = byId[id].option_groups.find((g) => g.id === "sweetness");
+    assert.ok(sweet);
+    assert.ok(!sweet.options.some((o) => o.id === "no-sugar"), `${id} must not offer no-sugar`);
+  }
+  // Defaults: village latte is hot / standard-sugar / no-ice; sparkling is iced.
+  const village = byId["geisha-village-latte"];
+  assert.equal(village.option_groups[0].default_option_id, "hot");
+  assert.equal(village.option_groups[2].default_option_id, "no-ice");
+  assert.equal(byId["geisha-sparkling-americano"].option_groups[0].default_option_id, "iced");
+  // Badges and tags come through.
+  assert.equal(dirty.badge, "招牌款");
+  assert.deepEqual(dirty.tags, ["丝滑分层", "醇厚", "奶咖交融"]);
+  // Series / category mapping.
+  assert.equal(byId["geisha-dirty"].series, "瑰夏研究所");
+  assert.equal(byId["geisha-dirty"].category, "geisha-lab");
+  assert.equal(byId["orange-c-americano"].sort_order, 401);
+});
+
+test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
+  const brand = JSON.parse(readFileSync(`${ROOT}examples/dac/brand.json`, "utf8"));
+  const settings = settingsFromSeedBrand(brand);
+  assert.equal(settings["brand.name"], "第一深情咖啡厅");
+  assert.equal(settings["price.unit"], "CNY");
+  assert.equal(settings["price.minor_unit"], "100");
+  assert.equal(settings["fulfillment.modes"], '["pickup","deliver_to_desk"]');
+  assert.equal(settings["shop.timezone"], "Asia/Shanghai");
+  // Nulls are skipped: no limits keys (Q8 undecided), no opening hours.
+  assert.ok(!("limits.max_open_orders" in settings));
+  assert.ok(!("shop.opening_hours" in settings));
+  assert.ok(!("shop.contact" in settings));
+});
+
+test("seed: generated seed.sql applies and matches a fresh regeneration", () => {
+  const committed = readFileSync(`${ROOT}scripts/seed.sql`, "utf8");
+  const fresh = execFileSync("node", [`${ROOT}scripts/make-seed-sql.mjs`], { encoding: "utf8" });
+  // updated_at is Date.now() at generation time — normalise before comparing.
+  const norm = (s: string): string => s.replace(/\d{13}/g, "TS");
+  assert.equal(norm(committed), norm(fresh), "scripts/seed.sql is stale — run npm run seed:sql");
+
+  const db = freshDb();
+  db.exec(committed);
+  const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
+  assert.equal(productCount.n, 9);
+  const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
+  assert.equal(settingCount.n, 13);
+  const dirty = db
+    .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
+    .get() as { option_groups: string };
+  const groups = JSON.parse(dirty.option_groups) as { id: string }[];
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    ["temperature", "sweetness"],
+  );
+  // Re-running the seed is an upsert, not a duplicate.
+  db.exec(committed);
+  const again = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
+  assert.equal(again.n, 9);
+});

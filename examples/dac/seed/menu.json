@@ -1,1 +1,729 @@
-{"_meta":{"fulfillment":{"modes":["pickup","deliver_to_desk"],"note":"Pickup in store / delivery to desk (desk or room number + pickup/delivery time fields) is this shop's configuration (DESIGN.md §2.2, §11.3 step 3)."},"gaps":["GAP 1 — source & license (DESIGN.md §14.2 Q7): the qidi site's source repository URL, tech stack and license are unknown; the live site shows no license. The menu below reproduces only the menu as displayed on the public site. Get the author's OK before treating this data as reusable content, and do not fork any of that site's code.","GAP 2 — posters & product images not captured: the Nov 30 live check noted four brand posters but did not transcribe their copy or download images, and no product photos were extracted. This file is menu-only; examples/dac/brand.json (poster copy, brand story) still needs the poster text, and products below carry image_key null until images are supplied."],"options_model":{"ice":true,"note":"The live site offers temperature, quantity 1–4 cups, sweetness, ice level and a per-item note on every drink, with an 'add to order' button. The exact option value lists (e.g. sweetness grades) were not captured in the live check — confirm them against the live site when wiring the web adapter; do not invent values here.","per_item_note":true,"quantity":{"max":4,"min":1},"sweetness":true,"temperature":true},"pricing":{"note":"Prices are integers in the minor unit (fen). price.unit CNY, price.minor_unit 100 (DESIGN.md §2.4). The 9 drinks were listed at 13–18 on the live site; per the owner's 2026-12-01 decision those numbers are taken directly as CNY prices (1300–1800 fen).","price.minor_unit":100,"price.unit":"CNY"},"purpose":"Seed menu for the reference deployment (examples/dac/seed/menu.json). Drop-in data for the dac-shop web adapter (M2).","source":"Live read-only check of https://qidi-coffee-order.vercel.app/ on 2026-11-30 20:11 (DESIGN.md §11). No order placed, no login, no form submitted."},"series":[{"id":"geisha-lab","name":"瑰夏研究所","name_en":"Geisha Lab","products":[{"available":1,"id":"geisha-sparkling-americano","image_key":null,"name":"浅烘瑰夏气泡冰美式","name_en":"Light-Roast Geisha Sparkling Iced Americano","price_amount":1800,"sort":1},{"available":1,"id":"geisha-dirty","image_key":null,"name":"中烘瑰夏 Dirty","name_en":"Medium-Roast Geisha Dirty","price_amount":1700,"sort":2},{"available":1,"id":"geisha-village-latte","image_key":null,"name":"瑰夏村庄拿铁","name_en":"Geisha Village Latte","price_amount":1600,"sort":3},{"available":1,"id":"geisha-citrus-latte","image_key":null,"name":"白花柑橘瑰夏拿铁","name_en":"White-Flower Citrus Geisha Latte","price_amount":1800,"sort":4}],"sort":1},{"id":"tea-milk-coffee","name":"茶味奶咖系列","name_en":"Tea-Milk Coffee Series","products":[{"available":1,"id":"chayanyuese-limited","image_key":null,"name":"茶颜悦色联名限定款","name_en":"Cha Yan Yue Se Co-branded Limited Edition","price_amount":1600,"sort":1}],"sort":2},{"id":"inspiration-collab","name":"灵感联名系列","name_en":"Inspiration Collaboration Series","products":[{"available":1,"id":"blue-bottle-latte","image_key":null,"name":"蓝瓶子灵感拿铁","name_en":"Blue Bottle Inspiration Latte","price_amount":1800,"sort":1},{"available":1,"id":"percent-collab-latte","image_key":null,"name":"% 联名拿铁","name_en":"% Collaboration Latte","price_amount":1800,"sort":2}],"sort":3},{"id":"fruity-variable","name":"果味变量系列","name_en":"Fruity Variable Series","products":[{"available":1,"id":"orange-c-americano","image_key":null,"name":"橙 C 美式","name_en":"Orange-C Americano","price_amount":1300,"sort":1},{"available":1,"id":"banana-latte","image_key":null,"name":"香蕉拿铁","name_en":"Banana Latte","price_amount":1400,"sort":2}],"sort":4}]}
+{
+  "_meta": {
+    "fulfillment": {
+      "modes": [
+        "pickup",
+        "deliver_to_desk"
+      ],
+      "note": "Pickup in store / delivery to desk (desk or room number + pickup/delivery time fields) is this shop's configuration (DESIGN.md §2.2, §11.3 step 3)."
+    },
+    "gaps": [
+      "GAP 1 — source & license (DESIGN.md §14.2 Q7): the qidi site's source repository URL, tech stack and license are unknown; the live site shows no license. The menu below reproduces only the menu as displayed on the public site. Get the author's OK before treating this data as reusable content, and do not fork any of that site's code.",
+      "GAP 2 — posters & product images not captured: the Nov 30 live check noted four brand posters but did not transcribe their copy or download images, and no product photos were extracted. This file is menu-only; examples/dac/brand.json (poster copy, brand story) still needs the poster text, and products below carry image_key null until images are supplied."
+    ],
+    "options_model": {
+      "note": "Per-drink option value lists + defaults transcribed from the live-site extraction (workspace/dac-shop-seed-menu-qidi-20261130.md §2). Constraints differ per drink: Dirty has no ice group and sweetness fixed to 无糖; 茶颜悦色联名限定款 and 香蕉拿铁 have no 无糖 option. All option price deltas are 0 (no paid options on this menu).",
+      "per_item_note": true,
+      "quantity": {
+        "max": 4,
+        "min": 1
+      },
+      "temperature": true,
+      "sweetness": true,
+      "ice": true
+    },
+    "pricing": {
+      "note": "Prices are integers in the minor unit (fen). price.unit CNY, price.minor_unit 100 (DESIGN.md §2.4). The 9 drinks were listed at 13–18 on the live site; per the owner's 2026-12-01 decision those numbers are taken directly as CNY prices (1300–1800 fen).",
+      "price.minor_unit": 100,
+      "price.unit": "CNY"
+    },
+    "purpose": "Seed menu for the reference deployment (examples/dac/seed/menu.json). Drop-in data for the dac-shop web adapter (M2).",
+    "source": "Live read-only check of https://qidi-coffee-order.vercel.app/ on 2026-11-30 20:11 (DESIGN.md §11). No order placed, no login, no form submitted."
+  },
+  "series": [
+    {
+      "id": "geisha-lab",
+      "name": "瑰夏研究所",
+      "name_en": "Geisha Lab",
+      "products": [
+        {
+          "available": 1,
+          "id": "geisha-sparkling-americano",
+          "image_key": null,
+          "name": "浅烘瑰夏气泡冰美式",
+          "name_en": "Light-Roast Geisha Sparkling Iced Americano",
+          "price_amount": 1800,
+          "sort": 1,
+          "badge": "招牌款",
+          "tags": [
+            "花果香",
+            "气泡轻盈",
+            "清爽回甘"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "iced",
+              "options": [
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "no-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "standard-ice",
+              "options": [
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "available": 1,
+          "id": "geisha-dirty",
+          "image_key": null,
+          "name": "中烘瑰夏 Dirty",
+          "name_en": "Medium-Roast Geisha Dirty",
+          "price_amount": 1700,
+          "sort": 2,
+          "badge": "招牌款",
+          "tags": [
+            "丝滑分层",
+            "醇厚",
+            "奶咖交融"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "iced",
+              "options": [
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "no-sugar",
+              "options": [
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "available": 1,
+          "id": "geisha-village-latte",
+          "image_key": null,
+          "name": "瑰夏村庄拿铁",
+          "name_en": "Geisha Village Latte",
+          "price_amount": 1600,
+          "sort": 3,
+          "badge": "日常稳定款",
+          "tags": [
+            "中烘",
+            "茉莉花",
+            "蜂蜜甜感"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "available": 1,
+          "id": "geisha-citrus-latte",
+          "image_key": null,
+          "name": "白花柑橘瑰夏拿铁",
+          "name_en": "White-Flower Citrus Geisha Latte",
+          "price_amount": 1800,
+          "sort": 4,
+          "badge": "风味豆",
+          "tags": [
+            "白花",
+            "柑橘",
+            "黄糖",
+            "绿茶尾韵"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sort": 1
+    },
+    {
+      "id": "tea-milk-coffee",
+      "name": "茶味奶咖系列",
+      "name_en": "Tea-Milk Coffee Series",
+      "products": [
+        {
+          "available": 1,
+          "id": "chayanyuese-limited",
+          "image_key": null,
+          "name": "茶颜悦色联名限定款",
+          "name_en": "Cha Yan Yue Se Co-branded Limited Edition",
+          "price_amount": 1600,
+          "sort": 1,
+          "badge": "限定款",
+          "tags": [
+            "茶香入咖",
+            "奶咖融合",
+            "温柔回甘"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sort": 2
+    },
+    {
+      "id": "inspiration-collab",
+      "name": "灵感联名系列",
+      "name_en": "Inspiration Collaboration Series",
+      "products": [
+        {
+          "available": 1,
+          "id": "blue-bottle-latte",
+          "image_key": null,
+          "name": "蓝瓶子灵感拿铁",
+          "name_en": "Blue Bottle Inspiration Latte",
+          "price_amount": 1800,
+          "sort": 1,
+          "badge": "灵感联名",
+          "tags": [
+            "冬日暖饮",
+            "细腻奶泡",
+            "顺滑"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "available": 1,
+          "id": "percent-collab-latte",
+          "image_key": null,
+          "name": "% 联名拿铁",
+          "name_en": "% Collaboration Latte",
+          "price_amount": 1800,
+          "sort": 2,
+          "badge": "联名限定",
+          "tags": [
+            "干净香气",
+            "顺滑奶香",
+            "坚果可可尾韵"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sort": 3
+    },
+    {
+      "id": "fruity-variable",
+      "name": "果味变量系列",
+      "name_en": "Fruity Variable Series",
+      "products": [
+        {
+          "available": 1,
+          "id": "orange-c-americano",
+          "image_key": null,
+          "name": "橙 C 美式",
+          "name_en": "Orange-C Americano",
+          "price_amount": 1300,
+          "sort": 1,
+          "badge": "果味变量",
+          "tags": [
+            "橙香",
+            "清爽",
+            "轻盈"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "iced",
+              "options": [
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "less-sugar",
+              "options": [
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "no-sugar",
+                  "label": "无糖",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "standard-ice",
+              "options": [
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "available": 1,
+          "id": "banana-latte",
+          "image_key": null,
+          "name": "香蕉拿铁",
+          "name_en": "Banana Latte",
+          "price_amount": 1400,
+          "sort": 2,
+          "badge": "果味变量",
+          "tags": [
+            "香蕉甜感",
+            "奶香",
+            "柔和治愈"
+          ],
+          "option_groups": [
+            {
+              "id": "temperature",
+              "name": "温度",
+              "required": true,
+              "default_option_id": "hot",
+              "options": [
+                {
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "iced",
+                  "label": "冰",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "sweetness",
+              "name": "甜度",
+              "required": true,
+              "default_option_id": "standard-sugar",
+              "options": [
+                {
+                  "id": "standard-sugar",
+                  "label": "标准甜",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-sugar",
+                  "label": "少甜",
+                  "price_delta": 0
+                }
+              ]
+            },
+            {
+              "id": "ice",
+              "name": "冰量",
+              "required": true,
+              "default_option_id": "no-ice",
+              "options": [
+                {
+                  "id": "no-ice",
+                  "label": "不适用",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
+                  "price_delta": 0
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "sort": 4
+    }
+  ]
+}

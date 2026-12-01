@@ -4,7 +4,6 @@
 // Route table is data so M2 can mount it without re-deriving the design.
 
 import { createHash } from "node:crypto";
-import type { CartLine } from "../../core/order.ts";
 
 export interface RouteEntry {
   method: "GET" | "POST";
@@ -16,27 +15,56 @@ export interface RouteEntry {
 
 export const WEB_ROUTES: readonly RouteEntry[] = [
   { method: "GET", path: "/", auth: "none", description: "Storefront: menu, sold-out greying, brand theme" },
+  { method: "GET", path: "/order", auth: "none", description: "Order page (compact storefront for shared links)" },
   { method: "GET", path: "/api/menu", auth: "none", description: "Menu JSON" },
   { method: "POST", path: "/api/orders", auth: "none", description: "Place an order (anonymous or bound identity; client UUID idempotency; server-side pricing)" },
   { method: "GET", path: "/o/:token", auth: "none", description: "Look up an order by its 128-bit lookup token" },
+  { method: "POST", path: "/api/orders/:uuid/cancel", auth: "none", description: "Cancel an order (lookup-token authenticated; state machine decides which states can cancel)" },
   { method: "GET", path: "/api/orders/:uuid", auth: "session", description: "Owner/staff order lookup by UUID (admin session required, not public)" },
   { method: "GET", path: "/history", auth: "session", description: "Bound-identity order history (names/status/time only)" },
+  { method: "GET", path: "/__health", auth: "none", description: "Liveness probe (M0 contract)" },
   { method: "GET", path: "/assets/*", auth: "none", description: "Product images via StorageProvider streaming proxy" },
 ];
 
 // --- POST /api/orders -----------------------------------------------------
 
+/** One order line as the client sends it. Options may be bare option ids
+ *  (the order form sends these; the server prices them) or objects with a
+ *  client-claimed price_delta (API clients; a mismatch with the server
+ *  price is a stale cart — see core/order.ts priceOrder). */
+export interface CreateOrderLineInput {
+  product_id: string;
+  qty: number;
+  options?: (string | { option_id: string; price_delta?: number })[];
+  /** Per-drink note (max 200 chars). */
+  note?: string;
+  /** Client-claimed line total, if any — used only to detect a stale cart. */
+  client_total?: number;
+}
+
 export interface CreateOrderRequest {
   order_uuid: string;
-  lines: CartLine[];
+  lines: CreateOrderLineInput[];
   fulfillment_mode: string;
   source: string;
   customer_name?: string;
   contact?: string;
   requested_at?: number;
+  /** Requested pickup/delivery time exactly as typed (free text). */
+  requested_text?: string;
   fulfillment_fields?: Record<string, string>;
   note?: string;
 }
+
+/** Field length caps (defence against oversized bodies; the 1 MB body cap
+ *  stays at the HTTP layer). */
+export const MAX_NAME_LEN = 50;
+export const MAX_CONTACT_LEN = 100;
+export const MAX_TEXT_LEN = 100;
+export const MAX_NOTE_LEN = 500;
+export const MAX_LINE_NOTE_LEN = 200;
+
+export const ORDER_SOURCES: readonly string[] = ["wechat_link", "direct", "share"];
 
 export type OrderRequestErrorCode = "INVALID_REQUEST";
 
@@ -73,12 +101,83 @@ export function validateCreateOrderRequest(body: unknown): CreateOrderRequest {
     if (!Number.isInteger(line.qty) || (line.qty as number) <= 0) {
       throw new OrderRequestError(`Invalid qty for ${String(line.product_id)}`);
     }
+    if (line.options !== undefined) {
+      if (!Array.isArray(line.options)) {
+        throw new OrderRequestError(`options for ${String(line.product_id)} must be an array`);
+      }
+      for (const opt of line.options as unknown[]) {
+        if (typeof opt === "string") {
+          if (opt.length === 0) {
+            throw new OrderRequestError(`Empty option id for ${String(line.product_id)}`);
+          }
+        } else if (typeof opt === "object" && opt !== null) {
+          const o = opt as Record<string, unknown>;
+          if (typeof o.option_id !== "string" || o.option_id.length === 0) {
+            throw new OrderRequestError(`Each option for ${String(line.product_id)} needs an option_id`);
+          }
+          if (
+            o.price_delta !== undefined &&
+            (!Number.isInteger(o.price_delta) || (o.price_delta as number) < 0)
+          ) {
+            throw new OrderRequestError(`Invalid price_delta for option ${String(o.option_id)}`);
+          }
+        } else {
+          throw new OrderRequestError(`Invalid option for ${String(line.product_id)}`);
+        }
+      }
+    }
+    if (line.note !== undefined) {
+      if (typeof line.note !== "string" || line.note.length > MAX_LINE_NOTE_LEN) {
+        throw new OrderRequestError(
+          `Line note for ${String(line.product_id)} must be a string up to ${MAX_LINE_NOTE_LEN} chars`,
+        );
+      }
+    }
+    if (
+      line.client_total !== undefined &&
+      (!Number.isInteger(line.client_total) || (line.client_total as number) < 0)
+    ) {
+      throw new OrderRequestError(`Invalid client_total for ${String(line.product_id)}`);
+    }
   }
   if (typeof b.fulfillment_mode !== "string" || b.fulfillment_mode.length === 0) {
     throw new OrderRequestError("fulfillment_mode is required");
   }
-  if (typeof b.source !== "string" || b.source.length === 0) {
-    throw new OrderRequestError("source is required");
+  if (typeof b.source !== "string" || !ORDER_SOURCES.includes(b.source)) {
+    throw new OrderRequestError(`source must be one of: ${ORDER_SOURCES.join(", ")}`);
+  }
+  if (b.customer_name !== undefined) {
+    if (typeof b.customer_name !== "string" || b.customer_name.length > MAX_NAME_LEN) {
+      throw new OrderRequestError(`customer_name must be a string up to ${MAX_NAME_LEN} chars`);
+    }
+  }
+  if (b.contact !== undefined) {
+    if (typeof b.contact !== "string" || b.contact.length > MAX_CONTACT_LEN) {
+      throw new OrderRequestError(`contact must be a string up to ${MAX_CONTACT_LEN} chars`);
+    }
+  }
+  if (b.requested_at !== undefined && !Number.isInteger(b.requested_at)) {
+    throw new OrderRequestError("requested_at must be an integer epoch (ms)");
+  }
+  if (b.requested_text !== undefined) {
+    if (typeof b.requested_text !== "string" || b.requested_text.length > MAX_TEXT_LEN) {
+      throw new OrderRequestError(`requested_text must be a string up to ${MAX_TEXT_LEN} chars`);
+    }
+  }
+  if (b.fulfillment_fields !== undefined) {
+    if (typeof b.fulfillment_fields !== "object" || b.fulfillment_fields === null) {
+      throw new OrderRequestError("fulfillment_fields must be an object");
+    }
+    for (const [k, v] of Object.entries(b.fulfillment_fields as Record<string, unknown>)) {
+      if (typeof v !== "string" || v.length > MAX_TEXT_LEN) {
+        throw new OrderRequestError(`fulfillment_fields.${k} must be a string up to ${MAX_TEXT_LEN} chars`);
+      }
+    }
+  }
+  if (b.note !== undefined) {
+    if (typeof b.note !== "string" || b.note.length > MAX_NOTE_LEN) {
+      throw new OrderRequestError(`note must be a string up to ${MAX_NOTE_LEN} chars`);
+    }
   }
   return b as unknown as CreateOrderRequest;
 }

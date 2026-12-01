@@ -15,16 +15,24 @@ export interface MenuOptionGroup {
   name: string;
   /** True when the customer must pick exactly one option in this group. */
   required: boolean;
+  /** Option pre-selected on the order form (must be one of options[].id). */
+  default_option_id?: string;
   options: MenuOption[];
 }
 
 export interface MenuProduct {
   product_id: string;
   name: string;
+  name_en?: string;
   /** Price in the minor unit (integer). */
   price_amount: number;
   category?: string;
   series?: string;
+  /** Display badge, e.g. a "house special" tag (seed data only). */
+  badge?: string;
+  /** Flavour tags for display (seed data only). */
+  tags?: string[];
+  description?: string;
   option_groups?: MenuOptionGroup[];
   image_key?: string | null;
   available?: number;
@@ -38,6 +46,7 @@ export type MenuErrorCode =
   | "DUPLICATE_OPTION_GROUP"
   | "DUPLICATE_OPTION"
   | "INVALID_OPTION_DELTA"
+  | "INVALID_DEFAULT_OPTION"
   | "EMPTY_OPTION_GROUP";
 
 export class MenuError extends Error {
@@ -69,6 +78,14 @@ export function validateProduct(product: MenuProduct): void {
       `Product ${product.product_id} has an invalid available flag: ${product.available}`,
     );
   }
+  if (product.tags !== undefined) {
+    if (!Array.isArray(product.tags) || product.tags.some((t) => typeof t !== "string")) {
+      throw new MenuError(
+        "INVALID_PRODUCT",
+        `Product ${product.product_id} has invalid tags (must be string[])`,
+      );
+    }
+  }
   const groupIds = new Set<string>();
   for (const group of product.option_groups ?? []) {
     if (groupIds.has(group.id)) {
@@ -99,6 +116,15 @@ export function validateProduct(product: MenuProduct): void {
           `Option ${option.id} has an invalid price_delta: ${option.price_delta}`,
         );
       }
+    }
+    if (
+      group.default_option_id !== undefined &&
+      !optionIds.has(group.default_option_id)
+    ) {
+      throw new MenuError(
+        "INVALID_DEFAULT_OPTION",
+        `Option group ${group.id} of ${product.product_id} has unknown default_option_id: ${group.default_option_id}`,
+      );
     }
   }
 }
