@@ -10,12 +10,12 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # D1 database (schema: migrations/0001_schema.sql).
-# database_id is a placeholder: create the database with
-# `wrangler d1 create dac-shop` and paste the returned id here.
+# No database_id here on purpose: the first `wrangler deploy` provisions
+# the D1 database by name and writes the id back (see docs/cf-auto-deploy.md).
+# Do NOT put a fake id here — a placeholder id breaks deploy.
 [[d1_databases]]
 binding = "DB"
 database_name = "dac-shop"
-database_id = "00000000-0000-0000-0000-000000000000"
 
 # R2 bucket for product images (default StorageProvider, DESIGN.md §2.3).
 # bucket_name is the default; create the bucket before first deploy.
