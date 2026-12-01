@@ -24,7 +24,7 @@ Cloudflare 控制台 → My Profile → API Tokens → Create Token → **Create
 - Account · D1 · Edit（建库、跑 migration）
 - Account · Workers R2 Storage · Edit（建桶）
 - Account · Queues · Edit（建 Queue，M6 才用，先备好）
-- Account · Workers AI · Run（已有 token 本来就有，M6/M7 的 AI 调用要它；新 token 也要带上，不然会断掉现有的 MeloTTS）
+- Account · Workers AI · Read + Edit（注意：token 创建界面里 Workers AI 只有 Read/Edit 两档，没有 Run；按 Cloudflare 官方 REST 指南，手工建 token 要同时勾 Read 和 Edit 才能调模型。M6/M7 的 AI 调用和现有的 MeloTTS 都要它）
 - Account · Account Settings · Read
 
 Account Resources 只选这一个账号，不要选 All accounts。TTL 能设就设一个过期时间，
