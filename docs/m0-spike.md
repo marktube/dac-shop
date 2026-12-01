@@ -1,9 +1,8 @@
 # M0 中国 spike — 实测报告（2026-12-01）
 
-> 状态：**部署成功，VM 侧可达；中国侧板上实测未完成，微信内打开未测。**
-> M0 的三项验收（回调延迟、微信内打开、域名可达）只过了其中一项半，
-> 按 DESIGN.md §13「spike 不通过不进 M1」的字面要求，M2 起的部署工作仍算阻塞；
-> M1 本地代码已先行（见 docs/M1-NOTES.md），不依赖这次部署。
+> 状态：**自定义域名已通中国侧，M0 只差微信内打开一项。**
+> 2026-12-01 23:31 店主在控制台绑了自定义域名 `dac.liuyc.uk`（Workers & Pages
+> → dac-shop → Settings → Domains）；板上实测通过，见下。
 
 ## 部署结果（全部走 Cloudflare REST API，不用 wrangler CLI）
 
@@ -55,26 +54,35 @@ Queue `AI_QUEUE`（dac-shop-ai）。
 
 子域名开启前同一地址 5 次全是 404（`error code: 1042`，0.35–0.59 s），见上面第 3 条。
 
-## 中国侧实测（Rock5B+ 板上，校园网出口）
+## 中国侧实测（Rock5B+ 板上，校园网出口，2026-12-01 23:31 CST）
 
-**未完成。** 2026-12-01 23:2x 一次 SSH 会话即失败：
-`kex_exchange_identification: read: Connection reset by peer`，
-`Connection reset by 198.19.0.1 port 3128`（出口代理重置，见 AGENTS.md 的 SSH 纪律）。
-按计划停下，未循环重试。板上 5 次 curl 未跑，需等代理恢复后在一次 SSH 会话里补测，
-或改由店主手机直接测。
+SSH 恢复后一次会话跑完。自定义域名 `https://dac.liuyc.uk/__health`，5 次全部 HTTP 200：
+
+| 次 | HTTP | time_total |
+|---|---|---|
+| 1 | 200 | 0.722 s |
+| 2 | 200 | 0.488 s |
+| 3 | 200 | 0.377 s |
+| 4 | 200 | 0.488 s |
+| 5 | 200 | 0.323 s |
+
+同一次会话里对照组 `https://dac-shop.liuych.workers.dev/__health`：3 次全部超时（000，
+15 s 上限），确认 workers.dev 在中国被墙——自定义域名是必需的，不是可选的。
+
+VM 侧同时间对照 `https://dac.liuyc.uk/__health` 5 次全部 200：0.415 / 0.379 / 0.243 /
+0.329 / 0.380 s；`{"ok":true,"ts":...}` 正文两侧一致。
 
 ## 微信内打开
 
-未测。需店主在手机微信里打开 https://dac-shop.liuych.workers.dev/__health，
+未测。需店主在手机微信里打开 https://dac.liuyc.uk/__health，
 确认能打开、能看到 `{"ok":true,...}`，再算通过。
 
 ## 结论
 
 - 部署链路：通过。Worker/D1/R2/Queue 全建好，migration 已跑，VM 侧 200。
-- 回调延迟（VM 侧）：0.25–0.43 s，5 次全 200。
-- 中国侧可达（板上 curl）：**未测**，SSH 代理重置阻断。
+- 回调延迟（VM 侧）：0.25–0.43 s，5 次全 200；中国侧（板上，自定义域名）：0.32–0.72 s，5 次全 200，远在微信 5 秒回调窗口内。
+- 中国侧可达（板上 curl）：**通过**（自定义域名；workers.dev 对照组全超时，确认被墙）。
 - 微信内打开：**未测**，待店主手机验证。
 
-下一步：补测板上 curl（SSH 恢复后一次会话）+ 店主手机微信内打开；两项都通过
-才算 M0 通过，再进 M2。Workers Builds 自动部署的控制台连接（Settings → Builds）
+下一步：店主手机微信内打开通过即算 M0 通过，再进 M2。Workers Builds 自动部署的控制台连接（Settings → Builds）
 也待首次部署之后做，见 docs/cf-auto-deploy.md。
