@@ -130,3 +130,15 @@ npm run check   # 防泄漏
   操作人（owner/staff），够 v0 追溯。
 - 未跑 `tsc --noEmit`（仍需 `@types/node`，M1 已记，M8 装依赖时补）；
   未跑 wrangler（未装依赖、无 token）；未部署、未推仓库（在本地 `m3` 分支）。
+
+## 线上部署验证（2026-12-02 00:30 CST，已通过）
+
+- 店主口令由 `npm run admin:passphrase` 生成；哈希/盐经 Cloudflare REST API
+  设为 Worker Secret（`ADMIN_PASSPHRASE_HASH` / `ADMIN_PASSPHRASE_SALT`，
+  wrangler 拿不到 vault token，见 docs/m0-spike.md 的 surrogate 模式）。
+  口令只在生成时打印一次，仓库与聊天记录外不另存。
+- main 推到 0bf72fe 后自动部署；线上实测：`/admin/login` 200、未登录
+  `/admin` 302、`/api/admin/orders` 401（fail-closed）；口令登录 302 +
+  会话 cookie，登录后 `/admin` 200、`/api/admin/orders` 200（空单）、
+  `/admin/status` 200；登出后会话失效。`WECOM_WEBHOOK_URL` 未设，
+  新单提醒走 /admin 轮询路径。
