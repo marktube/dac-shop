@@ -62,7 +62,10 @@ npm run deploy           # wrangler deploy，得到 https://dac-shop.<subdomain>
 注意：连接后第一次 push（8ff7dc5，23:39）未触发构建，Deployments 里仍只有首次 API
 部署；第二次 push（2c03906，23:48）同样未触发。原因：GitHub App 装好后还需在 GitHub
 侧授权仓库访问权限，未授权时 Cloudflare 收不到 push webhook。2026-12-02 00:01 店主
-在 GitHub 上补授权后恢复；第三次 push 再验证触发。
+在 GitHub 上补授权后恢复；第三次 push 再验证触发。**已验证：2026-12-02 00:02
+第一次构建成功**（push f4cf632 → 版本 2，source wrangler，部署后 `/__health`
+回 501 “M1 skeleton: no routes yet”——这是 M1 占位入口的预期行为，不是故障；
+spike 探针已被仓库代码替换，真实路由等 M2）。
 
 1. Cloudflare 控制台 → Workers & Pages → 选 `dac-shop` → Settings → Builds → Connect。
 2. 装 **Cloudflare Workers & Pages** GitHub App，只给 `marktube/dac-shop` 这一个仓库的权限。
