@@ -26,6 +26,9 @@ export interface ShopConfig {
   /** Fulfilment mode ids offered by this shop (data-defined, §2.2). */
   fulfillmentModes: string[];
   limits: ShopLimits;
+  /** Owner pause switch (settings `shop.paused` = "1"): when on, new
+   *  orders are refused with SHOP_PAUSED until the owner re-opens (§6.3). */
+  paused: boolean;
 }
 
 /** Generic fulfilment-mode labels (framework UI copy, not shop identity). */
@@ -55,6 +58,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   minorUnit: 100,
   fulfillmentModes: ["pickup"],
   limits: {},
+  paused: false,
 };
 
 function parseModes(raw: string | null): string[] | null {
@@ -105,6 +109,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
       max_open_orders: parsePositiveInt(pick("limits.max_open_orders")),
       max_orders_per_min: parsePositiveInt(pick("limits.max_orders_per_min")),
     },
+    paused: pick("shop.paused") === "1",
   };
 }
 

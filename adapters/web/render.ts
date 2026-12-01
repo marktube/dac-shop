@@ -148,7 +148,7 @@ const CSS = [
   ".muted{color:#888;font-size:13px}",
 ].join("\n");
 
-function pageShell(config: ShopConfig, title: string, body: string, extraHead = ""): string {
+export function pageShell(config: ShopConfig, title: string, body: string, extraHead = ""): string {
   return (
     "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +

@@ -237,6 +237,11 @@ async function handleCreateOrder(
     );
   }
 
+  // Owner pause switch (§6.3): when on, refuse new orders until re-opened.
+  if (config.paused) {
+    return errorJson("SHOP_PAUSED", "本店暂停接单，稍后再试", 429);
+  }
+
   // Peak limiting (§6.3): unset limits mean no limiting.
   const openOrders = await db.countOpenOrders();
   const ordersLastMinute = await db.countOrdersSince(nowMs - 60_000);

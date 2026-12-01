@@ -1,0 +1,470 @@
+// Server-rendered /admin pages (DESIGN.md §5, §12, §12.1).
+// No framework, no external assets; the same page shell as the customer
+// site plus admin CSS. Admin pages may show customer names and contact
+// details (unlike the public lookup page) — they are behind the owner /
+// staff session and never linked publicly. All shop-derived strings are
+// escaped. The orders list polls /api/admin/orders for new orders and
+// beeps (WebAudio, after a user gesture unlocks audio) on new
+// unacknowledged orders; auto-reload only when the admin has not
+// interacted with the page in the last 10 seconds.
+
+import { esc, ORDER_STATUS_LABELS, pageShell } from "./render.ts";
+import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
+import type { ShopConfig } from "./config.ts";
+import type { OrderEventRow, OrderRow, ProductRow } from "./db.ts";
+
+export interface AdminPageContext {
+  config: ShopConfig;
+  role: "owner" | "staff";
+  csrfToken: string;
+  version: string;
+  webhookConfigured: boolean;
+}
+
+const ADMIN_CSS = [
+  ".admin-nav{display:flex;gap:14px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #eadfce;padding:10px 16px;font-size:15px}",
+  ".admin-nav a{text-decoration:none}",
+  ".admin-nav .spacer{flex:1}",
+  "table.admin{width:100%;border-collapse:collapse;background:#fff;font-size:14px}",
+  "table.admin th,table.admin td{border-bottom:1px solid #eee;padding:8px 6px;text-align:left;vertical-align:top}",
+  "table.admin th{color:#777;font-size:13px}",
+  "tr.unack{background:#fff4d6}",
+  ".tag{display:inline-block;border-radius:4px;font-size:12px;padding:1px 6px;background:#eee}",
+  ".tag.unack{background:#f3d38a;color:#6b4a00}",
+  ".tag.paid{background:#dcefe0;color:#2c6b34}",
+  ".btn{display:inline-block;border:1px solid #8a5a2b;background:#8a5a2b;color:#fff;border-radius:8px;padding:7px 14px;font-size:14px;cursor:pointer;text-decoration:none}",
+  ".btn.ghost{background:#fff;color:#8a5a2b}",
+  ".btn.danger{background:#b3261e;border-color:#b3261e}",
+  ".btn:disabled{background:#bbb;border-color:#bbb}",
+  ".btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}",
+  "form.admin label{display:block;font-size:14px;margin:10px 0 4px}",
+  "form.admin input[type=text],form.admin input[type=number],form.admin input[type=password],form.admin textarea,form.admin select{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px;font-size:15px}",
+  "form.admin textarea{min-height:90px;font-family:monospace}",
+  ".error{color:#b3261e;font-size:14px;margin:8px 0}",
+  ".ok{color:#2c6b34;font-size:14px;margin:8px 0}",
+  "details.product{margin:10px 0}",
+  "details.product summary{cursor:pointer;font-weight:700}",
+  ".kv-table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}",
+  ".kv-table td{border-bottom:1px solid #eee;padding:8px 6px;vertical-align:top;word-break:break-all}",
+  ".kv-table td:first-child{color:#777;white-space:nowrap}",
+  "#new-order-banner{display:none;background:#f3d38a;border-radius:8px;padding:10px;margin:10px 0;font-size:15px}",
+].join("\n");
+
+function navHtml(ctx: AdminPageContext, active: string): string {
+  const links =
+    ctx.role === "owner"
+      ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
+        `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
+        `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
+        `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
+      : `<a href="/admin" style="font-weight:700">订单</a>`;
+  return (
+    `<nav class="admin-nav">${links}<span class="spacer"></span>` +
+    `<span class="muted">店长管理 · ${ctx.role === "owner" ? "店主" : "店员"}</span>` +
+    `<a href="/admin/logout">退出</a></nav>`
+  );
+}
+
+function adminShell(ctx: AdminPageContext, title: string, active: string, body: string, extra = ""): string {
+  return pageShell(
+    ctx.config,
+    title,
+    navHtml(ctx, active) + `<main>${body}</main>`,
+    `<style>${ADMIN_CSS}</style>\n<meta name="csrf-token" content="${esc(ctx.csrfToken)}">\n${extra}`,
+  );
+}
+
+function orderRowHtml(order: OrderRow): string {
+  const unack = order.order_status === "created";
+  const label = ORDER_STATUS_LABELS[order.order_status] ?? order.order_status;
+  const created = new Date(order.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
+  return (
+    `<tr class="${unack ? "unack" : ""}" data-updated="${order.updated_at}">` +
+    `<td><a href="/admin/orders/${esc(order.order_uuid)}">${esc(order.pickup_no)}</a>${unack ? ' <span class="tag unack">待确认</span>' : ""}</td>` +
+    `<td>${esc(label)}</td>` +
+    `<td>${esc(FULFILLMENT_MODE_LABELS[order.fulfillment_mode] ?? order.fulfillment_mode)}</td>` +
+    `<td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td>` +
+    `<td>${esc(order.customer_name ?? "")}</td>` +
+    `<td>${esc(created)}</td></tr>`
+  );
+}
+
+function pollScriptHtml(): string {
+  const js = [
+    "(function(){",
+    "var sinceEl=document.getElementById('poll-since');",
+    "var since=sinceEl?parseInt(sinceEl.textContent,10):0;",
+    "var banner=document.getElementById('new-order-banner');",
+    "var audioCtx=null;",
+    "function unlockAudio(){if(!audioCtx){try{audioCtx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(audioCtx&&audioCtx.state==='suspended'){audioCtx.resume();}}",
+    "document.addEventListener('click',unlockAudio);",
+    "document.addEventListener('input',unlockAudio);",
+    "var lastInteract=Date.now();",
+    "document.addEventListener('click',function(){lastInteract=Date.now();});",
+    "document.addEventListener('input',function(){lastInteract=Date.now();});",
+    "function beep(){if(!audioCtx){return;}var t=audioCtx.currentTime;[0,0.25].forEach(function(d){var o=audioCtx.createOscillator();var g=audioCtx.createGain();o.connect(g);g.connect(audioCtx.destination);o.frequency.value=880;g.gain.setValueAtTime(0.15,t+d);g.gain.exponentialRampToValueAtTime(0.001,t+d+0.2);o.start(t+d);o.stop(t+d+0.22);});}",
+    "function poll(){",
+    "  fetch('/api/admin/orders?updated_since='+since,{credentials:'same-origin'})",
+    "    .then(function(res){return res.json();})",
+    "    .then(function(data){",
+    "      if(!data||!data.orders){return;}",
+    "      var fresh=data.orders.filter(function(o){return o.updated_at>since;});",
+    "      if(fresh.length===0){return;}",
+    "      var newest=Math.max.apply(null,fresh.map(function(o){return o.updated_at;}));",
+    "      var hasNew=fresh.some(function(o){return o.order_status==='created';});",
+    "      if(hasNew){beep();}",
+    "      if(Date.now()-lastInteract>10000){window.location.reload();return;}",
+    "      banner.style.display='block';",
+    "      banner.textContent='有 '+fresh.length+' 个订单更新，点击刷新查看。';",
+    "      since=newest;",
+    "    })",
+    "    .catch(function(){});",
+    "}",
+    "setInterval(poll,7000);",
+    "})();",
+  ].join("\n");
+  return `<script>${js}</script>`;
+}
+
+/** Orders list (default view of /admin). */
+export function renderAdminOrders(
+  ctx: AdminPageContext,
+  orders: OrderRow[],
+  total: number,
+  filter: { status: string; order_date: string; q: string; page: number },
+  maxUpdatedAt: number,
+): string {
+  const statusOptions = ["", "created", "preparing", "ready", "completed", "delivered", "cancelled"]
+    .map(
+      (s) =>
+        `<option value="${s}"${s === filter.status ? " selected" : ""}>${s === "" ? "全部状态" : esc(ORDER_STATUS_LABELS[s] ?? s)}</option>`,
+    )
+    .join("");
+  const rows = orders.map(orderRowHtml).join("");
+  const body =
+    `<h2>订单</h2>` +
+    `<div id="new-order-banner" role="alert"></div>` +
+    `<span id="poll-since" style="display:none">${maxUpdatedAt}</span>` +
+    `<form class="admin" method="get" action="/admin"><div class="btn-row">` +
+    `<input type="date" name="date" value="${esc(filter.order_date)}">` +
+    `<select name="status">${statusOptions}</select>` +
+    `<input type="text" name="q" value="${esc(filter.q)}" placeholder="取餐号，如 007" maxlength="10">` +
+    `<button class="btn" type="submit">筛选</button></div></form>` +
+    `<p class="muted">共 ${total} 单 · “待确认”指刚下单、还没开始做的单，推进状态后即确认。</p>` +
+    (orders.length === 0
+      ? `<p class="muted">没有符合条件的订单。</p>`
+      : `<table class="admin"><thead><tr><th>取餐号</th><th>状态</th><th>方式</th><th>合计</th><th>称呼</th><th>下单时间</th></tr></thead><tbody>${rows}</tbody></table>`) +
+    (total > orders.length
+      ? `<div class="btn-row"><a class="btn ghost" href="/admin?date=${esc(filter.order_date)}&status=${esc(filter.status)}&q=${esc(filter.q)}&page=${filter.page + 1}">下一页</a></div>`
+      : "");
+  return adminShell(ctx, "订单", "orders", body, pollScriptHtml());
+}
+
+/** Order detail: full order incl. customer name/contact (admin-only view). */
+export function renderAdminOrderDetail(
+  ctx: AdminPageContext,
+  order: OrderRow,
+  events: OrderEventRow[],
+  nextStatuses: string[],
+): string {
+  const label = ORDER_STATUS_LABELS[order.order_status] ?? order.order_status;
+  const fields = (() => {
+    try {
+      return JSON.parse(order.fulfillment_fields ?? "null") as Record<string, string> | null;
+    } catch {
+      return null;
+    }
+  })();
+  const items = order.items
+    .map((item) => {
+      let labels = "";
+      try {
+        const opts = JSON.parse(item.options_snapshot) as Record<string, { label: string }>;
+        labels = Object.values(opts)
+          .map((o) => o.label)
+          .join(" · ");
+      } catch {
+        // Degrades to no labels.
+      }
+      return (
+        `<div class="item"><div>${esc(item.name_snapshot)} × ${item.qty} · ${esc(formatAmount(item.price_amount_snapshot * item.qty, order.currency_unit, order.minor_unit))}</div>` +
+        (labels ? `<div class="opts">${esc(labels)}</div>` : "") +
+        (item.note ? `<div class="opts">备注：${esc(item.note)}</div>` : "") +
+        `</div>`
+      );
+    })
+    .join("");
+  const timeline = events
+    .map(
+      (e) =>
+        `<tr><td>${esc(ORDER_STATUS_LABELS[e.event] ?? e.event)}</td><td>${esc(e.actor ?? "")}</td><td>${esc(new Date(e.created_at).toLocaleString("zh-CN"))}</td></tr>`,
+    )
+    .join("");
+  const created = new Date(order.created_at).toLocaleString("zh-CN");
+  const buttons = nextStatuses
+    .map(
+      (s) =>
+        `<button class="btn" type="button" data-status="${esc(s)}">${esc(ORDER_STATUS_LABELS[s] ?? s)}</button>`,
+    )
+    .join("");
+  const js = [
+    "(function(){",
+    "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    "var uuid=document.getElementById('order-uuid').textContent;",
+    "var err=document.getElementById('admin-error');",
+    "document.addEventListener('click',function(ev){",
+    "  var t=ev.target;",
+    "  if(!t.hasAttribute('data-status')){return;}",
+    "  var to=t.getAttribute('data-status');",
+    "  t.disabled=true;",
+    "  fetch('/api/admin/orders/'+uuid+'/status',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({to_status:to})})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){if(out.status===200){window.location.reload();return;}err.textContent=(out.data&&out.data.message)||'操作失败，请重试。';t.disabled=false;})",
+    "    .catch(function(){err.textContent='网络异常，请重试。';t.disabled=false;});",
+    "});",
+    "})();",
+  ].join("\n");
+  const body =
+    `<span id="order-uuid" style="display:none">${esc(order.order_uuid)}</span>` +
+    `<h2>取餐号 ${esc(order.pickup_no)} · ${esc(label)}</h2>` +
+    `<div id="admin-error" class="error" role="alert"></div>` +
+    `<section class="card"><table class="kv-table"><tbody>` +
+    `<tr><td>订单号</td><td>${esc(order.order_uuid)}</td></tr>` +
+    `<tr><td>下单时间</td><td>${esc(created)}</td></tr>` +
+    `<tr><td>取餐方式</td><td>${esc(FULFILLMENT_MODE_LABELS[order.fulfillment_mode] ?? order.fulfillment_mode)}</td></tr>` +
+    (fields?.desk_no ? `<tr><td>工位 / 房间号</td><td>${esc(fields.desk_no)}</td></tr>` : "") +
+    (order.requested_text ? `<tr><td>取餐 / 送达时间</td><td>${esc(order.requested_text)}</td></tr>` : "") +
+    (order.customer_name ? `<tr><td>称呼</td><td>${esc(order.customer_name)}</td></tr>` : "") +
+    (order.contact ? `<tr><td>联系方式</td><td>${esc(order.contact)}</td></tr>` : "") +
+    (order.note ? `<tr><td>整单备注</td><td>${esc(order.note)}</td></tr>` : "") +
+    `<tr><td>支付</td><td>${esc(order.pay_status)}（到店付，L1）</td></tr>` +
+    `<tr><td>合计</td><td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td></tr>` +
+    `</tbody></table>${items}</section>` +
+    (nextStatuses.length > 0
+      ? `<div class="btn-row">${buttons}</div>`
+      : `<p class="muted">该订单已到终态，不可再推进。</p>`) +
+    `<h3>时间线</h3>` +
+    (timeline
+      ? `<table class="admin"><thead><tr><th>事件</th><th>操作人</th><th>时间</th></tr></thead><tbody>${timeline}</tbody></table>`
+      : `<p class="muted">暂无记录。</p>`) +
+    `<p><a href="/admin">← 回订单列表</a></p>`;
+  return adminShell(ctx, `订单 ${order.pickup_no}`, "orders", body, `<script>${js}</script>`);
+}
+
+/** Menu manager: product list with sold-out toggles + edit/add forms. */
+export function renderAdminMenu(
+  ctx: AdminPageContext,
+  products: ProductRow[],
+): string {
+  const rows = products
+    .map((p) => {
+      const groups = (() => {
+        try {
+          return JSON.parse(p.option_groups) as { id: string; name: string; options: { id: string; label: string }[] }[];
+        } catch {
+          return [];
+        }
+      })();
+      const groupSummary = groups.map((g) => `${g.name}（${g.options.length} 项）`).join("、");
+      return (
+        `<details class="product"><summary>${esc(p.name)} · ${esc(formatAmount(p.price_amount, ctx.config.currencyUnit, ctx.config.minorUnit))} · ${p.available === 1 ? "在售" : "售罄"}</summary>` +
+        `<form class="admin" data-product-form="${esc(p.product_id)}">` +
+        `<label>品名 <input type="text" name="name" value="${esc(p.name)}" required maxlength="100"></label>` +
+        `<label>英文名 <input type="text" name="name_en" value="${esc(p.name_en ?? "")}" maxlength="100"></label>` +
+        `<label>价格（分，如 1800 = ¥18.00） <input type="number" name="price_amount" value="${p.price_amount}" min="0" required></label>` +
+        `<label>系列 <input type="text" name="series" value="${esc(p.series ?? "")}" maxlength="50"></label>` +
+        `<label>分类 <input type="text" name="category" value="${esc(p.category ?? "")}" maxlength="50"></label>` +
+        `<label>徽章 <input type="text" name="badge" value="${esc(p.badge ?? "")}" maxlength="50"></label>` +
+        `<label>风味标签（逗号分隔） <input type="text" name="tags" value="${esc((() => { try { return (JSON.parse(p.tags) as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
+        `<label>描述 <input type="text" name="description" value="${esc(p.description ?? "")}" maxlength="200"></label>` +
+        `<label>排序 <input type="number" name="sort_order" value="${p.sort_order}" required></label>` +
+        `<label>选项组（JSON；改动前请先核对格式，见 M3 说明） <textarea name="option_groups">${esc(p.option_groups)}</textarea></label>` +
+        `<div class="btn-row"><button class="btn" type="submit">保存</button>` +
+        `<button class="btn ${p.available === 1 ? "danger" : ""}" type="button" data-toggle="${esc(p.product_id)}" data-available="${p.available === 1 ? 0 : 1}">${p.available === 1 ? "设为售罄" : "恢复在售"}</button></div>` +
+        `<div class="error" data-form-error></div></form>` +
+        (groupSummary ? `<p class="muted">选项：${esc(groupSummary)}</p>` : "") +
+        `</details>`
+      );
+    })
+    .join("");
+  const js = [
+    "(function(){",
+    "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    "function post(url,body){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
+    "document.addEventListener('click',function(ev){",
+    "  var t=ev.target;",
+    "  if(!t.hasAttribute('data-toggle')){return;}",
+    "  t.disabled=true;",
+    "  post('/api/admin/products/'+t.getAttribute('data-toggle')+'/available',{available:parseInt(t.getAttribute('data-available'),10)})",
+    "    .then(function(out){if(out.status===200){window.location.reload();return;}alert((out.data&&out.data.message)||'操作失败');t.disabled=false;})",
+    "    .catch(function(){alert('网络异常');t.disabled=false;});",
+    "});",
+    "document.addEventListener('submit',function(ev){",
+    "  var f=ev.target;",
+    "  if(!f.hasAttribute('data-product-form')&&f.id!=='add-form'){return;}",
+    "  ev.preventDefault();",
+    "  var err=f.querySelector('[data-form-error]');",
+    "  var fd=new FormData(f);",
+    "  var body={};",
+    "  fd.forEach(function(v,k){body[k]=v;});",
+    "  body.price_amount=parseInt(body.price_amount,10);",
+    "  body.sort_order=parseInt(body.sort_order,10);",
+    "  body.tags=String(body.tags||'').split(/[,，]/).map(function(s){return s.trim();}).filter(Boolean);",
+    "  try{body.option_groups=JSON.parse(String(body.option_groups||'[]'));}catch(e){err.textContent='选项组 JSON 解析失败：'+e.message;return;}",
+    "  var pid=f.getAttribute('data-product-form');",
+    "  var url=pid?('/api/admin/products/'+pid):'/api/admin/products';",
+    "  if(!pid){body.product_id=String(fd.get('product_id')||'').trim();body.available=1;}",
+    "  post(url,body).then(function(out){",
+    "    if(out.status===200||out.status===201){window.location.reload();return;}",
+    "    err.textContent=(out.data&&out.data.message)||'保存失败，请检查字段。';",
+    "  }).catch(function(){err.textContent='网络异常，请重试。';});",
+    "});",
+    "})();",
+  ].join("\n");
+  const body =
+    `<h2>菜单</h2>` +
+    `<p class="muted">售罄开关立即生效（点单页置灰、下单拒绝）；改价只影响之后的新单，已下单按快照结算。选项组目前以 JSON 编辑，图形化编辑器以后再做。</p>` +
+    rows +
+    `<details class="product"><summary>＋ 新增商品</summary>` +
+    `<form class="admin" id="add-form">` +
+    `<label>商品 ID（英文小写 + 连字符，如 banana-latte；创建后不可改） <input type="text" name="product_id" required maxlength="100" pattern="[a-z0-9-]+"></label>` +
+    `<label>品名 <input type="text" name="name" required maxlength="100"></label>` +
+    `<label>英文名 <input type="text" name="name_en" maxlength="100"></label>` +
+    `<label>价格（分） <input type="number" name="price_amount" min="0" required></label>` +
+    `<label>系列 <input type="text" name="series" maxlength="50"></label>` +
+    `<label>分类 <input type="text" name="category" maxlength="50"></label>` +
+    `<label>徽章 <input type="text" name="badge" maxlength="50"></label>` +
+    `<label>风味标签（逗号分隔） <input type="text" name="tags" maxlength="200"></label>` +
+    `<label>描述 <input type="text" name="description" maxlength="200"></label>` +
+    `<label>排序 <input type="number" name="sort_order" value="99" required></label>` +
+    `<label>选项组（JSON，默认为空数组） <textarea name="option_groups">[]</textarea></label>` +
+    `<div class="btn-row"><button class="btn" type="submit">创建商品</button></div>` +
+    `<div class="error" data-form-error></div></form></details>`;
+  return adminShell(ctx, "菜单", "menu", body, `<script>${js}</script>`);
+}
+
+/** Settings: read-only shop settings + editable limits / pause switch. */
+export function renderAdminSettings(
+  ctx: AdminPageContext,
+  settings: Record<string, string>,
+  limits: { max_open_orders?: number; max_orders_per_min?: number },
+  paused: boolean,
+): string {
+  const rows = Object.entries(settings)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`)
+    .join("");
+  const js = [
+    "(function(){",
+    "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    "var err=document.getElementById('settings-error');",
+    "var ok=document.getElementById('settings-ok');",
+    "document.getElementById('settings-form').addEventListener('submit',function(ev){",
+    "  ev.preventDefault();",
+    "  var body={",
+    "    max_open_orders:document.getElementById('max_open_orders').value.trim(),",
+    "    max_orders_per_min:document.getElementById('max_orders_per_min').value.trim(),",
+    "    shop_paused:document.getElementById('shop_paused').checked?'1':'0'",
+    "  };",
+    "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){if(out.status===200){ok.textContent='已保存。';err.textContent='';return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
+    "    .catch(function(){err.textContent='网络异常，请重试。';});",
+    "});",
+    "})();",
+  ].join("\n");
+  const body =
+    `<h2>设置</h2>` +
+    `<h3>接单控制</h3>` +
+    `<form class="admin" id="settings-form">` +
+    `<label>同时未完成单上限（留空 = 不限） <input type="text" id="max_open_orders" value="${limits.max_open_orders ?? ""}" inputmode="numeric" placeholder="如 20"></label>` +
+    `<label>每分钟下单上限（留空 = 不限） <input type="text" id="max_orders_per_min" value="${limits.max_orders_per_min ?? ""}" inputmode="numeric" placeholder="如 10"></label>` +
+    `<label><input type="checkbox" id="shop_paused"${paused ? " checked" : ""}> 暂停接单（勾选后新单全部拒绝，顾客看到“暂停接单”）</label>` +
+    `<div class="btn-row"><button class="btn" type="submit">保存接单控制</button></div>` +
+    `<div class="error" id="settings-error" role="alert"></div><div class="ok" id="settings-ok"></div></form>` +
+    `<h3>店铺配置（只读；品牌字段编辑随 M8 向导补）</h3>` +
+    (rows
+      ? `<table class="kv-table"><tbody>${rows}</tbody></table>`
+      : `<p class="muted">暂无配置。</p>`);
+  return adminShell(ctx, "设置", "settings", body, `<script>${js}</script>`);
+}
+
+export interface StatusData {
+  version: string;
+  shopDate: string;
+  ordersByStatus: Record<string, number>;
+  products: { total: number; available: number };
+  outboxPending: number;
+  outboxFailed: number;
+  failedAnswers: number;
+  latestWxMessageAt: number | null;
+  latestReportRun: { shop_date: string; status: string; sent_at: number | null } | null;
+}
+
+/** Observability page (§12.1): counts only — no tokens, no contact info,
+ *  no openids, no message text. */
+export function renderAdminStatus(ctx: AdminPageContext, data: StatusData): string {
+  const totalOrders = Object.values(data.ordersByStatus).reduce((a, b) => a + b, 0);
+  const statusRows = Object.entries(data.ordersByStatus)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([s, n]) => `<tr><td>${esc(ORDER_STATUS_LABELS[s] ?? s)}</td><td>${n}</td></tr>`)
+    .join("");
+  const wxLine =
+    data.latestWxMessageAt === null
+      ? "暂无（微信回调在 M4 接入后显示）"
+      : new Date(data.latestWxMessageAt).toLocaleString("zh-CN");
+  const reportLine =
+    data.latestReportRun === null
+      ? "暂无（经营日报在 M7 接入后显示）"
+      : `${esc(data.latestReportRun.shop_date)} · ${esc(data.latestReportRun.status)}`;
+  const body =
+    `<h2>状态</h2>` +
+    `<section class="card"><table class="kv-table"><tbody>` +
+    `<tr><td>版本</td><td>${esc(data.version)}</td></tr>` +
+    `<tr><td>店铺日期</td><td>${esc(data.shopDate)}</td></tr>` +
+    `<tr><td>今日订单</td><td>${totalOrders} 单</td></tr>` +
+    `<tr><td>商品</td><td>${data.products.total} 款，其中在售 ${data.products.available} 款</td></tr>` +
+    `<tr><td>提醒待发送</td><td>${data.outboxPending} 条${data.outboxFailed > 0 ? `（失败 ${data.outboxFailed} 条）` : ""}</td></tr>` +
+    `<tr><td>企微提醒</td><td>${ctx.webhookConfigured ? "已配置" : "未配置（只靠管理页轮询提醒）"}</td></tr>` +
+    `<tr><td>失败的 AI 答案</td><td>${data.failedAnswers} 条</td></tr>` +
+    `<tr><td>最近一次微信回调</td><td>${wxLine}</td></tr>` +
+    `<tr><td>最近一次日报</td><td>${reportLine}</td></tr>` +
+    `</tbody></table></section>` +
+    (statusRows
+      ? `<h3>今日订单分状态</h3><table class="admin"><thead><tr><th>状态</th><th>数量</th></tr></thead><tbody>${statusRows}</tbody></table>`
+      : `<p class="muted">今天还没有订单。</p>`);
+  return adminShell(ctx, "状态", "status", body);
+}
+
+/** Login page (public). */
+export function renderAdminLogin(
+  config: ShopConfig,
+  opts: { configured: boolean; error?: string },
+): string {
+  const body =
+    `<main><section class="card" style="max-width:420px;margin:40px auto">` +
+    `<h2>店长登录</h2>` +
+    (opts.configured
+      ? `<form class="admin" method="post" action="/admin/login">` +
+        `<label>店主口令 <input type="password" name="passphrase" required autocomplete="current-password"></label>` +
+        `<div class="btn-row"><button class="btn" type="submit">登录</button></div></form>`
+      : `<p class="error">管理员口令尚未配置：请按 docs/M3-NOTES.md 生成口令并设为 Worker Secret 后再登录。</p>`) +
+    (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +
+    `<p class="muted">口令由安装向导生成，只打印一次；登录后 12 小时过期，可随时退出吊销。</p>` +
+    `</section></main>`;
+  return pageShell(config, "店长登录", body, `<style>${ADMIN_CSS}</style>`);
+}
+
+/** Staff join page (public): consume a one-time staff code. */
+export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): string {
+  const body =
+    `<main><section class="card" style="max-width:420px;margin:40px auto">` +
+    `<h2>店员加入</h2>` +
+    `<p class="muted">输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看订单、推进状态。码 10 分钟内有效，只能用一次。</p>` +
+    `<form class="admin" method="post" action="/admin/staff/join">` +
+    `<label>一次性码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
+    `<div class="btn-row"><button class="btn" type="submit">加入</button></div></form>` +
+    (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +
+    `</section></main>`;
+  return pageShell(config, "店员加入", body, `<style>${ADMIN_CSS}</style>`);
+}

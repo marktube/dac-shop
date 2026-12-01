@@ -127,6 +127,8 @@ export interface OrderRow {
 
 export interface ShopDb {
   getSetting(key: string): Promise<string | null>;
+  /** Upserts one settings key (used by /admin for limits + the pause switch). */
+  setSetting(key: string, value: string): Promise<void>;
   listSettings(): Promise<Record<string, string>>;
   listProducts(): Promise<ProductRow[]>;
   getPickupCounter(order_date: string): Promise<number>;
@@ -143,6 +145,111 @@ export interface ShopDb {
    *  Returns null when the order does not exist; throws
    *  OrderTransitionError when the current state cannot be cancelled. */
   cancelOrder(order_uuid: string, actor: string, nowMs: number): Promise<OrderRow | null>;
+  // --- Admin (M3) ---------------------------------------------------------
+  /** Lists orders with filters, newest first. Line items are omitted
+   *  (items: []) — use getOrderByUuid for the full order. */
+  listOrders(filter: OrderListFilter): Promise<OrderListResult>;
+  listOrderEvents(order_uuid: string): Promise<OrderEventRow[]>;
+  /** General status move via the core state machine (owner/staff).
+   *  Returns null when the order does not exist; throws
+   *  OrderTransitionError on an illegal move, DbConflictError on a
+   *  concurrent change. */
+  transitionOrderStatus(
+    order_uuid: string,
+    toStatus: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null>;
+  /** Sets a product's sold-out flag. Returns false when not found. */
+  setProductAvailable(product_id: string, available: number, nowMs: number): Promise<boolean>;
+  /** Inserts or fully replaces a product (validated by the caller with
+   *  core/menu.ts validateProduct). Returns the stored row. */
+  upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow>;
+  /** Session rows: id holds the SHA-256 hash of the raw token (§12). */
+  createSession(session: SessionInput): Promise<void>;
+  getSessionByHash(idHash: string): Promise<SessionRow | null>;
+  revokeSession(idHash: string): Promise<void>;
+  revokeAllSessions(role?: string): Promise<void>;
+  createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void>;
+  /** Atomically consumes a staff bind code (once, before expiry).
+   *  Returns the bound identity id, or null when the code is unknown,
+   *  used, or expired. */
+  consumeBindCode(codeHash: string, nowMs: number): Promise<string | null>;
+  createIdentity(id: string, openidHash?: string | null): Promise<void>;
+  listPendingOutbox(limit: number): Promise<OutboxRow[]>;
+  markOutbox(id: number, status: string, attempts: number): Promise<void>;
+  countPendingOutbox(): Promise<number>;
+  countFailedOutbox(): Promise<number>;
+  countOrdersByStatus(order_date: string): Promise<Record<string, number>>;
+  countProducts(): Promise<{ total: number; available: number }>;
+  countFailedAnswers(): Promise<number>;
+  getLatestWxMessageAt(): Promise<number | null>;
+  getLatestReportRun(): Promise<{ shop_date: string; status: string; sent_at: number | null } | null>;
+}
+
+/** A product as written by /admin (validated with core/menu.ts first). */
+export interface ProductInput {
+  product_id: string;
+  name: string;
+  name_en: string | null;
+  price_amount: number;
+  category: string | null;
+  series: string | null;
+  badge: string | null;
+  tags: string[];
+  description: string | null;
+  option_groups: import("../../core/menu.ts").MenuOptionGroup[];
+  image_key: string | null;
+  available: number;
+  sort_order: number;
+}
+
+export interface OrderListFilter {
+  status?: string;
+  order_date?: string;
+  /** Substring match on the pickup number (e.g. "007"). */
+  pickupNo?: string;
+  /** Epoch ms: only orders updated after this (for /admin polling). */
+  updatedSince?: number;
+  limit: number;
+  offset: number;
+}
+
+export interface OrderListResult {
+  orders: OrderRow[];
+  total: number;
+}
+
+export interface OrderEventRow {
+  event: string;
+  actor: string | null;
+  created_at: number;
+}
+
+export interface SessionInput {
+  idHash: string;
+  identityId: string | null;
+  role: string;
+  expiresAt: number;
+  createdAt: number;
+}
+
+export interface SessionRow {
+  idHash: string;
+  identity_id: string | null;
+  role: string;
+  expires_at: number;
+  revoked: number;
+  created_at: number;
+}
+
+export interface OutboxRow {
+  id: number;
+  order_uuid: string;
+  channel: string;
+  status: string;
+  attempts: number;
+  created_at: number;
 }
 
 /** YYYY-MM-DD for `nowMs` in the shop's timezone (settings.shop.timezone). */
@@ -403,6 +510,297 @@ export class D1ShopDb implements ShopDb {
     if (!cancelled) throw new Error("cancelOrder: order vanished after update");
     return cancelled;
   }
+
+  // --- Admin (M3) ---------------------------------------------------------
+
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO settings (key, value, version) VALUES (?, ?, 1) " +
+          "ON CONFLICT(key) DO UPDATE SET value = excluded.value, version = version + 1",
+      )
+      .bind(key, value)
+      .run();
+  }
+
+  async listOrders(filter: OrderListFilter): Promise<OrderListResult> {
+    const conds: string[] = [];
+    const values: unknown[] = [];
+    if (filter.status) {
+      conds.push("order_status = ?");
+      values.push(filter.status);
+    }
+    if (filter.order_date) {
+      conds.push("order_date = ?");
+      values.push(filter.order_date);
+    }
+    if (filter.pickupNo) {
+      conds.push("pickup_no LIKE ?");
+      values.push(`%${filter.pickupNo}%`);
+    }
+    if (filter.updatedSince !== undefined) {
+      conds.push("updated_at > ?");
+      values.push(filter.updatedSince);
+    }
+    const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+    const count = await this.db
+      .prepare(`SELECT COUNT(*) AS n FROM orders ${where}`)
+      .bind(...values)
+      .first<{ n: number }>();
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${ORDER_COLUMNS} FROM orders ${where} ` +
+          "ORDER BY created_at DESC LIMIT ? OFFSET ?",
+      )
+      .bind(...values, filter.limit, filter.offset)
+      .all<Record<string, unknown>>();
+    return {
+      orders: results.map((r) => rowToOrder(r, [])),
+      total: count?.n ?? 0,
+    };
+  }
+
+  async listOrderEvents(order_uuid: string): Promise<OrderEventRow[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT event, actor, created_at FROM order_events " +
+          "WHERE order_uuid = ? ORDER BY id ASC",
+      )
+      .bind(order_uuid)
+      .all<OrderEventRow>();
+    return results;
+  }
+
+  async transitionOrderStatus(
+    order_uuid: string,
+    toStatus: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = await this.getOrderByUuid(order_uuid);
+    if (!order) return null;
+    // Throws OrderTransitionError on an illegal move.
+    transitionOrder(order.order_status as OrderStatus, toStatus as OrderStatus);
+    const updated = await this.db
+      .prepare(
+        "UPDATE orders SET order_status = ?, updated_at = ? " +
+          "WHERE order_uuid = ? AND order_status = ?",
+      )
+      .bind(toStatus, nowMs, order_uuid, order.order_status)
+      .run();
+    if ((updated.meta?.changes ?? 0) === 0) {
+      throw new DbConflictError(`Order ${order_uuid} changed concurrently`);
+    }
+    await this.db
+      .prepare(
+        "INSERT INTO order_events (order_uuid, event, actor, created_at) VALUES (?, ?, ?, ?)",
+      )
+      .bind(order_uuid, toStatus, actor, nowMs)
+      .run();
+    const moved = await this.getOrderByUuid(order_uuid);
+    if (!moved) throw new Error("transitionOrderStatus: order vanished after update");
+    return moved;
+  }
+
+  async setProductAvailable(
+    product_id: string,
+    available: number,
+    nowMs: number,
+  ): Promise<boolean> {
+    const updated = await this.db
+      .prepare("UPDATE products SET available = ?, updated_at = ? WHERE product_id = ?")
+      .bind(available, nowMs, product_id)
+      .run();
+    return (updated.meta?.changes ?? 0) > 0;
+  }
+
+  async upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow> {
+    await this.db
+      .prepare(
+        "INSERT INTO products (product_id, name, name_en, price_amount, category, " +
+          "series, badge, tags, description, option_groups, image_key, available, " +
+          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, " +
+          "name_en = excluded.name_en, price_amount = excluded.price_amount, " +
+          "category = excluded.category, series = excluded.series, " +
+          "badge = excluded.badge, tags = excluded.tags, " +
+          "description = excluded.description, option_groups = excluded.option_groups, " +
+          "image_key = excluded.image_key, available = excluded.available, " +
+          "sort_order = excluded.sort_order, updated_at = excluded.updated_at",
+      )
+      .bind(
+        product.product_id,
+        product.name,
+        product.name_en,
+        product.price_amount,
+        product.category,
+        product.series,
+        product.badge,
+        JSON.stringify(product.tags),
+        product.description,
+        JSON.stringify(product.option_groups),
+        product.image_key,
+        product.available,
+        product.sort_order,
+        nowMs,
+      )
+      .run();
+    const rows = await this.listProducts();
+    const row = rows.find((r) => r.product_id === product.product_id);
+    if (!row) throw new Error(`upsertProduct: product ${product.product_id} vanished`);
+    return row;
+  }
+
+  async createSession(session: SessionInput): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO sessions (id, identity_id, role, expires_at, revoked, created_at) " +
+          "VALUES (?, ?, ?, ?, 0, ?)",
+      )
+      .bind(session.idHash, session.identityId, session.role, session.expiresAt, session.createdAt)
+      .run();
+  }
+
+  async getSessionByHash(idHash: string): Promise<SessionRow | null> {
+    const row = await this.db
+      .prepare(
+        "SELECT id, identity_id, role, expires_at, revoked, created_at FROM sessions WHERE id = ?",
+      )
+      .bind(idHash)
+      .first<Record<string, unknown>>();
+    if (!row) return null;
+    return {
+      idHash: String(row.id),
+      identity_id: (row.identity_id as string | null) ?? null,
+      role: String(row.role),
+      expires_at: Number(row.expires_at),
+      revoked: Number(row.revoked),
+      created_at: Number(row.created_at),
+    };
+  }
+
+  async revokeSession(idHash: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE sessions SET revoked = 1 WHERE id = ?")
+      .bind(idHash)
+      .run();
+  }
+
+  async revokeAllSessions(role?: string): Promise<void> {
+    if (role) {
+      await this.db.prepare("UPDATE sessions SET revoked = 1 WHERE role = ?").bind(role).run();
+    } else {
+      await this.db.prepare("UPDATE sessions SET revoked = 1").run();
+    }
+  }
+
+  async createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void> {
+    await this.db
+      .prepare("INSERT INTO bind_codes (code_hash, identity_id, expires_at, used) VALUES (?, ?, ?, 0)")
+      .bind(codeHash, identityId, expiresAt)
+      .run();
+  }
+
+  async consumeBindCode(codeHash: string, nowMs: number): Promise<string | null> {
+    // Atomic single-use: only an unused, unexpired row flips to used.
+    const updated = await this.db
+      .prepare(
+        "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ?",
+      )
+      .bind(codeHash, nowMs)
+      .run();
+    if ((updated.meta?.changes ?? 0) === 0) return null;
+    const row = await this.db
+      .prepare("SELECT identity_id FROM bind_codes WHERE code_hash = ?")
+      .bind(codeHash)
+      .first<{ identity_id: string }>();
+    return row?.identity_id ?? null;
+  }
+
+  async createIdentity(id: string, openidHash?: string | null): Promise<void> {
+    await this.db
+      .prepare("INSERT OR IGNORE INTO identities (id, openid_hash, created_at) VALUES (?, ?, ?)")
+      .bind(id, openidHash ?? null, Date.now())
+      .run();
+  }
+
+  async listPendingOutbox(limit: number): Promise<OutboxRow[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT id, order_uuid, channel, status, attempts, created_at " +
+          "FROM order_alert_outbox WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+      )
+      .bind(limit)
+      .all<OutboxRow>();
+    return results;
+  }
+
+  async markOutbox(id: number, status: string, attempts: number): Promise<void> {
+    await this.db
+      .prepare("UPDATE order_alert_outbox SET status = ?, attempts = ? WHERE id = ?")
+      .bind(status, attempts, id)
+      .run();
+  }
+
+  async countPendingOutbox(): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS n FROM order_alert_outbox WHERE status = 'pending'")
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  async countFailedOutbox(): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS n FROM order_alert_outbox WHERE status = 'failed'")
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  async countOrdersByStatus(order_date: string): Promise<Record<string, number>> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT order_status, COUNT(*) AS n FROM orders WHERE order_date = ? GROUP BY order_status",
+      )
+      .bind(order_date)
+      .all<{ order_status: string; n: number }>();
+    const out: Record<string, number> = {};
+    for (const r of results) out[r.order_status] = r.n;
+    return out;
+  }
+
+  async countProducts(): Promise<{ total: number; available: number }> {
+    const row = await this.db
+      .prepare(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN available = 1 THEN 1 ELSE 0 END) AS avail FROM products",
+      )
+      .first<{ total: number; avail: number }>();
+    return { total: row?.total ?? 0, available: row?.avail ?? 0 };
+  }
+
+  async countFailedAnswers(): Promise<number> {
+    const row = await this.db
+      .prepare("SELECT COUNT(*) AS n FROM answers WHERE status = 'failed'")
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  async getLatestWxMessageAt(): Promise<number | null> {
+    const row = await this.db
+      .prepare("SELECT MAX(received_at) AS t FROM wx_messages")
+      .first<{ t: number | null }>();
+    return row?.t ?? null;
+  }
+
+  async getLatestReportRun(): Promise<{
+    shop_date: string;
+    status: string;
+    sent_at: number | null;
+  } | null> {
+    const row = await this.db
+      .prepare("SELECT shop_date, status, sent_at FROM report_runs ORDER BY shop_date DESC LIMIT 1")
+      .first<{ shop_date: string; status: string; sent_at: number | null }>();
+    return row ?? null;
+  }
 }
 
 /** Maps a D1/SQLite constraint failure to DbConflictError; rethrows the rest. */
@@ -427,13 +825,22 @@ export class MemoryShopDb implements ShopDb {
   private readonly orders = new Map<string, OrderRow>();
   private readonly tokens = new Map<string, StoredToken>();
   private readonly counters = new Map<string, number>();
+  private readonly events = new Map<string, OrderEventRow[]>();
+  private readonly sessions = new Map<string, SessionRow>();
+  private readonly bindCodes = new Map<
+    string,
+    { identity_id: string; expires_at: number; used: number }
+  >();
+  private readonly identities = new Set<string>();
+  private readonly outbox: OutboxRow[] = [];
+  private nextOutboxId = 1;
 
   constructor(seed?: { settings?: Record<string, string>; products?: ProductRow[] }) {
     for (const [k, v] of Object.entries(seed?.settings ?? {})) this.settings.set(k, v);
     for (const p of seed?.products ?? []) this.products.set(p.product_id, { ...p });
   }
 
-  setSetting(key: string, value: string): void {
+  async setSetting(key: string, value: string): Promise<void> {
     this.settings.set(key, value);
   }
 
@@ -540,6 +947,17 @@ export class MemoryShopDb implements ShopDb {
     this.orders.set(input.order_uuid, structuredClone(row));
     this.tokens.set(tokenHash, { order_uuid: input.order_uuid, expires_at: tokenExpiresAt });
     this.counters.set(input.order_date, parseInt(input.pickup_no, 10));
+    this.events.set(input.order_uuid, [
+      { event: "created", actor: "customer", created_at: input.created_at },
+    ]);
+    this.outbox.push({
+      id: this.nextOutboxId++,
+      order_uuid: input.order_uuid,
+      channel: "wecom",
+      status: "pending",
+      attempts: 0,
+      created_at: input.created_at,
+    });
     return structuredClone(row);
   }
 
@@ -555,6 +973,170 @@ export class MemoryShopDb implements ShopDb {
     order.order_status = "cancelled";
     order.updated_at = nowMs;
     this.orders.set(order_uuid, order);
+    this.events.get(order_uuid)?.push({ event: "cancelled", actor, created_at: nowMs });
     return structuredClone(order);
+  }
+
+  // --- Admin (M3) ---------------------------------------------------------
+
+  async listOrders(filter: OrderListFilter): Promise<OrderListResult> {
+    let rows = [...this.orders.values()];
+    if (filter.status) rows = rows.filter((o) => o.order_status === filter.status);
+    if (filter.order_date) rows = rows.filter((o) => o.order_date === filter.order_date);
+    if (filter.pickupNo) rows = rows.filter((o) => o.pickup_no.includes(filter.pickupNo as string));
+    if (filter.updatedSince !== undefined) {
+      rows = rows.filter((o) => o.updated_at > (filter.updatedSince as number));
+    }
+    rows.sort((a, b) => b.created_at - a.created_at);
+    const total = rows.length;
+    const page = rows.slice(filter.offset, filter.offset + filter.limit);
+    return { orders: page.map((o) => ({ ...structuredClone(o), items: [] })), total };
+  }
+
+  async listOrderEvents(order_uuid: string): Promise<OrderEventRow[]> {
+    return structuredClone(this.events.get(order_uuid) ?? []);
+  }
+
+  async transitionOrderStatus(
+    order_uuid: string,
+    toStatus: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = this.orders.get(order_uuid);
+    if (!order) return null;
+    transitionOrder(order.order_status as OrderStatus, toStatus as OrderStatus);
+    order.order_status = toStatus;
+    order.updated_at = nowMs;
+    this.orders.set(order_uuid, order);
+    this.events.get(order_uuid)?.push({ event: toStatus, actor, created_at: nowMs });
+    return structuredClone(order);
+  }
+
+  async setProductAvailable(
+    product_id: string,
+    available: number,
+    nowMs: number,
+  ): Promise<boolean> {
+    const product = this.products.get(product_id);
+    if (!product) return false;
+    product.available = available;
+    this.products.set(product_id, product);
+    void nowMs;
+    return true;
+  }
+
+  async upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow> {
+    const row: ProductRow = {
+      product_id: product.product_id,
+      name: product.name,
+      name_en: product.name_en,
+      price_amount: product.price_amount,
+      category: product.category,
+      series: product.series,
+      badge: product.badge,
+      tags: JSON.stringify(product.tags),
+      description: product.description,
+      option_groups: JSON.stringify(product.option_groups),
+      image_key: product.image_key,
+      available: product.available,
+      sort_order: product.sort_order,
+    };
+    this.products.set(product.product_id, row);
+    void nowMs;
+    return { ...row };
+  }
+
+  async createSession(session: SessionInput): Promise<void> {
+    this.sessions.set(session.idHash, {
+      idHash: session.idHash,
+      identity_id: session.identityId,
+      role: session.role,
+      expires_at: session.expiresAt,
+      revoked: 0,
+      created_at: session.createdAt,
+    });
+  }
+
+  async getSessionByHash(idHash: string): Promise<SessionRow | null> {
+    const row = this.sessions.get(idHash);
+    return row ? { ...row } : null;
+  }
+
+  async revokeSession(idHash: string): Promise<void> {
+    const row = this.sessions.get(idHash);
+    if (row) row.revoked = 1;
+  }
+
+  async revokeAllSessions(role?: string): Promise<void> {
+    for (const row of this.sessions.values()) {
+      if (!role || row.role === role) row.revoked = 1;
+    }
+  }
+
+  async createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void> {
+    this.bindCodes.set(codeHash, { identity_id: identityId, expires_at: expiresAt, used: 0 });
+  }
+
+  async consumeBindCode(codeHash: string, nowMs: number): Promise<string | null> {
+    const code = this.bindCodes.get(codeHash);
+    if (!code || code.used !== 0 || code.expires_at <= nowMs) return null;
+    code.used = 1;
+    return code.identity_id;
+  }
+
+  async createIdentity(id: string, _openidHash?: string | null): Promise<void> {
+    this.identities.add(id);
+    void _openidHash;
+  }
+
+  async listPendingOutbox(limit: number): Promise<OutboxRow[]> {
+    return this.outbox.filter((r) => r.status === "pending").slice(0, limit).map((r) => ({ ...r }));
+  }
+
+  async markOutbox(id: number, status: string, attempts: number): Promise<void> {
+    const row = this.outbox.find((r) => r.id === id);
+    if (row) {
+      row.status = status;
+      row.attempts = attempts;
+    }
+  }
+
+  async countPendingOutbox(): Promise<number> {
+    return this.outbox.filter((r) => r.status === "pending").length;
+  }
+
+  async countFailedOutbox(): Promise<number> {
+    return this.outbox.filter((r) => r.status === "failed").length;
+  }
+
+  async countOrdersByStatus(order_date: string): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const o of this.orders.values()) {
+      if (o.order_date !== order_date) continue;
+      out[o.order_status] = (out[o.order_status] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  async countProducts(): Promise<{ total: number; available: number }> {
+    const rows = [...this.products.values()];
+    return { total: rows.length, available: rows.filter((p) => p.available === 1).length };
+  }
+
+  async countFailedAnswers(): Promise<number> {
+    return 0; // No answers table rows in the memory fake (M6 owns answers).
+  }
+
+  async getLatestWxMessageAt(): Promise<number | null> {
+    return null; // No WeChat callback yet (M4).
+  }
+
+  async getLatestReportRun(): Promise<{
+    shop_date: string;
+    status: string;
+    sent_at: number | null;
+  } | null> {
+    return null; // Daily report lands in M7.
   }
 }

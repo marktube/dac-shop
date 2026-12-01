@@ -1,0 +1,67 @@
+// Shared test harness: a minimal D1 binding over node:sqlite (same SQL
+// dialect as D1) + a live seeded database (0001 + 0002 + seed.sql).
+// Imported by test files that need real SQL; it is not itself a test
+// (the file name does not match *.test.ts).
+
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { D1ShopDb, type D1Like, type D1PreparedStatement } from "../adapters/web/db.ts";
+
+const ROOT = new URL("..", import.meta.url).pathname;
+
+export class SqliteD1 implements D1Like {
+  private readonly db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.db = db;
+  }
+
+  prepare(query: string): D1PreparedStatement {
+    const stmt = this.db.prepare(query);
+    const bound = { values: [] as unknown[] };
+    const api: D1PreparedStatement = {
+      bind(...values: unknown[]) {
+        bound.values = values;
+        return api;
+      },
+      async first<T>() {
+        const row = stmt.get(...bound.values) as T | undefined;
+        return row ?? null;
+      },
+      async all<T>() {
+        return { results: stmt.all(...bound.values) as T[] };
+      },
+      async run() {
+        const info = stmt.run(...bound.values);
+        return { meta: { changes: info.changes, last_row_id: info.lastInsertRowid } };
+      },
+    };
+    return api;
+  }
+
+  async batch<T>(statements: D1PreparedStatement[]): Promise<{ results: T[] }[]> {
+    // D1 runs a batch atomically; emulate with an explicit transaction.
+    const out: { results: T[] }[] = [];
+    this.db.exec("BEGIN");
+    try {
+      for (const s of statements) {
+        const r = await s.run();
+        out.push({ results: (r.meta?.last_row_id !== undefined ? [{ id: r.meta.last_row_id }] : []) as T[] });
+      }
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
+    return out;
+  }
+}
+
+/** A D1ShopDb over an in-memory SQLite DB with migrations + seed applied. */
+export function liveDb(): D1ShopDb {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
+  return new D1ShopDb(new SqliteD1(db));
+}
