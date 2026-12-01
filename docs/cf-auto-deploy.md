@@ -59,6 +59,8 @@ npm run deploy           # wrangler deploy，得到 https://dac-shop.<subdomain>
 
 **已连接：2026-12-01 23:39，店主在控制台完成连接。** 构建设置：生产分支 `main`，
 根目录空，Build command 空，Deploy command `npx wrangler deploy`，非生产分支构建 Off。
+注意：连接后第一次 push（8ff7dc5，23:39）未触发构建，Deployments 里仍只有首次 API
+部署；原因待查，第二次 push 再验证触发。
 
 1. Cloudflare 控制台 → Workers & Pages → 选 `dac-shop` → Settings → Builds → Connect。
 2. 装 **Cloudflare Workers & Pages** GitHub App，只给 `marktube/dac-shop` 这一个仓库的权限。
