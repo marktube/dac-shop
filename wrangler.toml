@@ -10,12 +10,12 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 # D1 database (schema: migrations/0001_schema.sql).
-# No database_id here on purpose: the first `wrangler deploy` provisions
-# the D1 database by name and writes the id back (see docs/cf-auto-deploy.md).
-# Do NOT put a fake id here — a placeholder id breaks deploy.
+# database_id is the real id from the M0 first deploy (2026-12-01),
+# created via the Cloudflare REST API; see docs/m0-spike.md.
 [[d1_databases]]
 binding = "DB"
 database_name = "dac-shop"
+database_id = "2d50080b-e351-440e-ab7e-99006acd501b"
 
 # R2 bucket for product images (default StorageProvider, DESIGN.md §2.3).
 # bucket_name is the default; create the bucket before first deploy.

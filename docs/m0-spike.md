@@ -1,65 +1,80 @@
-# M0 中国 Spike — 执行计划与记录表（DESIGN.md §2.5, §13）
+# M0 中国 spike — 实测报告（2026-12-01）
 
-> 状态：计划已写，**未执行、未部署**。M1 骨架是纯代码，不依赖 spike；
-> 但任何部署、域名绑定、回调切换都必须等 spike 通过（不通过不进 M1
-> 之后的里程碑，即 M2 起的部署工作）。
+> 状态：**部署成功，VM 侧可达；中国侧板上实测未完成，微信内打开未测。**
+> M0 的三项验收（回调延迟、微信内打开、域名可达）只过了其中一项半，
+> 按 DESIGN.md §13「spike 不通过不进 M1」的字面要求，M2 起的部署工作仍算阻塞；
+> M1 本地代码已先行（见 docs/M1-NOTES.md），不依赖这次部署。
 
-## 1. 为什么要做
+## 部署结果（全部走 Cloudflare REST API，不用 wrangler CLI）
 
-设计的前提是“边缘 Worker 永远在线 + 微信内链接可打开”。这两个前提
-在中国网络下都可能不成立：域名可能被污染/不可达，微信到 Worker 的
-回调延迟可能超过 5 秒被动回复窗口。M1 之前用一日实测验证，失败就
-改方案（换域名、换接入方式），不把问题留到切回调（M5）时才发现。
+token 只在 security store 里，经 surrogate 交换调用 `api.cloudflare.com`，
+wrangler 拿不到它，所以首次部署全程用 REST API（脚本在 /tmp，未进仓库）。
 
-## 2. 测什么
+| 资源 | 结果 |
+|---|---|
+| Worker `dac-shop` | 上传成功，HTTP 200，etag `dd0cb401…`（上传时 bindings 即带上） |
+| 部署 URL | https://dac-shop.liuych.workers.dev |
+| D1 数据库 `dac-shop` | 创建成功，HTTP 200，uuid `2d50080b-e351-440e-ab7e-99006acd501b`（已写回 `wrangler.toml`） |
+| R2 桶 `dac-shop-assets` | 创建成功，HTTP 200，location WNAM |
+| Queue `dac-shop-ai` | 创建成功，HTTP 200，queue_id `7572a11a60684f869c5da418e7700685` |
+| Migration `migrations/0001_schema.sql` | 26 条语句逐条执行，26 ok / 0 fail；核对建出 16 张业务表（另有系统表 `_cf_KV`、`sqlite_sequence`） |
 
-| # | 测量项 | 方法 | 通过标准 |
-|---|---|---|---|
-| S1 | 微信回调到 Worker 的延迟（p95） | 板上 `curl` 计时：对候选 Worker 域名发 20 次带签名的模拟回调（或简单 GET），取 p95；另记 p50 / 最大值 | p95 < 2 秒（含中国到边缘 + D1 延迟；DESIGN.md §4.1 的 <50ms 是目标，实测以 p95 为准） |
-| S2 | 链接在微信内打开 | 店主用手机微信打开候选域名上的测试页（`/a/` 占位页样式），截图记录：能打开 / 打不开 / 提示风险拦截 | 正常打开，无拦截提示 |
-| S3 | 所选域名可达性 | 板上 `curl -I` + 店主手机浏览器分别访问候选域名；同时测 `vercel.app` 等已知污染域名作对照 | 板上与手机均可达；对照域名不可达不影响结论，只用于确认测试方法有效 |
-| S4 | D1 往返延迟 | Worker 内一次 D1 读写的耗时（部署冒烟页后测，见 §4） | p95 < 500ms |
+部署中遇到的三个坑（M8 向导要记）：
 
-## 3. 用什么测
+1. **Queue 建队字段是 `queue_name` 不是 `name`**：第一次 POST `{"name": "dac-shop-ai"}`
+   回 400（code 11003，queue name 为空）；改 `{"queue_name": "dac-shop-ai"}` 后 200。
+2. **D1 query API 不接受语句数组**：一次 POST 一个语句数组回 400（code 7400，
+   Expected object）；改成逐条 POST 单个 `{"sql": ...}` 后 26 条全过。
+3. **workers.dev 路由默认是关的**：Worker 上传成功后 VM curl 全是 404，body 只有
+   `error code: 1042`。查 `GET …/workers/scripts/dac-shop/subdomain` 得
+   `{"enabled": false}`。PUT 改开关回 405（code 10405，account token 不许用 PUT）；
+   **POST 同一地址 `{"enabled": true}` 回 200**，之后立即 200。向导里首次部署后
+   必须补这一步，不然 workers.dev 一直 404。
 
-- 板上 curl 计时：`curl -o /dev/null -s -w '%{time_total}\n' <url>`，循环 20 次，
-  用 `sort` 取 p95；命令与原始输出存档在 `docs/m0-spike-results.md`（执行时建）。
-- 用户手机微信内打开：店主本人操作，截图发回；不要用模拟器代替真机。
-- 候选域名：店主定（未定，见 §5）；先测 1 个主域名 + 1 个备用。
+账号里已有的旧资源（D1 `app_db`、Worker `cfw`、Worker `web3app`、R2 `storage`）
+全程未动；新建资源名全部是 `dac-shop` 专用。
 
-## 4. 执行步骤（按顺序）
+## spike Worker
 
-1. 店主提供/确认候选域名（主 + 备）。
-2. 部署一个最小冒烟 Worker（仅返回 200 + 时间戳，不接 D1、不接微信）。
-3. 板上 curl 计时 20 次，算 p95，填记录表。
-4. 店主手机微信内打开冒烟页，截图。
-5. 若冒烟通过：绑 D1，测一次 D1 读写延迟（S4）。
-6. 四项全过 → spike 通过，记录结论，进 M2；任一项不过 → 见 §6。
+`spike/worker.js`（最小探针，不覆盖 `src/index.ts` 的 M1 501 占位）：
+`GET /__health` 回 `{"ok":true,"ts":<epoch ms>}`，其余路径回 501 JSON。
+上传时绑定的 bindings：D1 `DB`（id 即上面 uuid）、R2 `ASSETS`（dac-shop-assets）、
+Queue `AI_QUEUE`（dac-shop-ai）。
 
-## 5. 记录表（执行时填）
+## VM 侧实测（本 VM，2026-12-01 23:2x CST）
 
-| 项 | 候选域名 | 结果 | 结论 |
-|---|---|---|---|
-| S1 回调延迟 p95 | （待填） | p50 / p95 / max：（待填） | 通过 / 不通过 |
-| S2 微信内打开 | （待填） | 截图：（待填） | 通过 / 不通过 |
-| S3 域名可达 | （待填） | 板上 / 手机：（待填） | 通过 / 不通过 |
-| S4 D1 往返 | （待填） | p95：（待填） | 通过 / 不通过 |
+`curl https://dac-shop.liuych.workers.dev/__health`，5 次全部 HTTP 200：
 
-执行人：（待填） 执行日期：（待填） 结论：（待填）
+| 次 | HTTP | time_total |
+|---|---|---|
+| 1 | 200 | 0.429 s |
+| 2 | 200 | 0.254 s |
+| 3 | 200 | 0.402 s |
+| 4 | 200 | 0.312 s |
+| 5 | 200 | 0.378 s |
 
-## 6. 失败则不进 M1 之后
+子域名开启前同一地址 5 次全是 404（`error code: 1042`，0.35–0.59 s），见上面第 3 条。
 
-- 任一项不通过：停止部署工作，改方案（换域名、换边缘接入、或接受
-  延迟后降级为纯文案引导），重新 spike；**不进入 M2**。
-- 注意：M1 代码骨架本身不依赖 spike，已先行完成；“不进 M1”在 v0.3
-  路线图里的含义是“不进入 M1 之后的部署里程碑”。
+## 中国侧实测（Rock5B+ 板上，校园网出口）
 
-## 7. 当前阻塞（部署侧，2026-12-01）
+**未完成。** 2026-12-01 23:2x 一次 SSH 会话即失败：
+`kex_exchange_identification: read: Connection reset by peer`，
+`Connection reset by 198.19.0.1 port 3128`（出口代理重置，见 AGENTS.md 的 SSH 纪律）。
+按计划停下，未循环重试。板上 5 次 curl 未跑，需等代理恢复后在一次 SSH 会话里补测，
+或改由店主手机直接测。
 
-- 现有 Cloudflare token 经实测只含 Workers AI 权限（`list-accounts`
-  返回空），**不能**用来部署 Worker / 建 D1 / 建 R2 / 绑域名。
-- 部署 Worker/D1/R2 需要以下二者之一，待店主提供：
-  1. 一枚带 Workers / D1 / R2 编辑权限的 API token（文档列出精确
-     scopes 后由向导使用，见 DESIGN.md §10.1）；或
-  2. `wrangler login`（店主本人在浏览器里登录一次）。
-- 在阻塞解除前：不部署、不建库、不绑域名；M1 只做本地代码与测试。
+## 微信内打开
+
+未测。需店主在手机微信里打开 https://dac-shop.liuych.workers.dev/__health，
+确认能打开、能看到 `{"ok":true,...}`，再算通过。
+
+## 结论
+
+- 部署链路：通过。Worker/D1/R2/Queue 全建好，migration 已跑，VM 侧 200。
+- 回调延迟（VM 侧）：0.25–0.43 s，5 次全 200。
+- 中国侧可达（板上 curl）：**未测**，SSH 代理重置阻断。
+- 微信内打开：**未测**，待店主手机验证。
+
+下一步：补测板上 curl（SSH 恢复后一次会话）+ 店主手机微信内打开；两项都通过
+才算 M0 通过，再进 M2。Workers Builds 自动部署的控制台连接（Settings → Builds）
+也待首次部署之后做，见 docs/cf-auto-deploy.md。
