@@ -1,8 +1,7 @@
 # M0 中国 spike — 实测报告（2026-12-01）
 
-> 状态：**自定义域名已通中国侧，M0 只差微信内打开一项。**
-> 2026-12-01 23:31 店主在控制台绑了自定义域名 `dac.liuyc.uk`（Workers & Pages
-> → dac-shop → Settings → Domains）；板上实测通过，见下。
+> 状态：**M0 通过。** 2026-12-01 23:35 店主在手机微信里打开
+> https://dac.liuyc.uk/__health，看到了 `{"ok":true,...}`。
 
 ## 部署结果（全部走 Cloudflare REST API，不用 wrangler CLI）
 
@@ -74,15 +73,16 @@ VM 侧同时间对照 `https://dac.liuyc.uk/__health` 5 次全部 200：0.415 / 
 
 ## 微信内打开
 
-未测。需店主在手机微信里打开 https://dac.liuyc.uk/__health，
-确认能打开、能看到 `{"ok":true,...}`，再算通过。
+**通过。** 2026-12-01 23:35 店主在手机微信里打开 https://dac.liuyc.uk/__health，
+看到了 `{"ok":true,...}`（发到文件传输助手后点链接，用微信自带浏览器打开；
+Safari 打开同样正常，说明手机网络下域名可达）。
 
 ## 结论
 
 - 部署链路：通过。Worker/D1/R2/Queue 全建好，migration 已跑，VM 侧 200。
 - 回调延迟（VM 侧）：0.25–0.43 s，5 次全 200；中国侧（板上，自定义域名）：0.32–0.72 s，5 次全 200，远在微信 5 秒回调窗口内。
 - 中国侧可达（板上 curl）：**通过**（自定义域名；workers.dev 对照组全超时，确认被墙）。
-- 微信内打开：**未测**，待店主手机验证。
+- 微信内打开：**通过**（2026-12-01 23:35，店主手机微信看到 `{"ok":true,...}`）。
 
-下一步：店主手机微信内打开通过即算 M0 通过，再进 M2。Workers Builds 自动部署的控制台连接（Settings → Builds）
-也待首次部署之后做，见 docs/cf-auto-deploy.md。
+**M0 通过，可以进 M2。** Workers Builds 自动部署的控制台连接（Settings → Builds）
+见 docs/cf-auto-deploy.md。
