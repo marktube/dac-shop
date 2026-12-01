@@ -1,0 +1,30 @@
+# dac-shop Worker config — M1 skeleton (DESIGN.md v0.3).
+# No real ids, accounts, domains or secrets are filled in here.
+# All placeholder ids are filled by the `dac init` wizard (M8) or by hand
+# after the M0 China spike passes (see docs/m0-spike.md).
+# Do NOT deploy from this file until M0 passes.
+
+name = "dac-shop"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# D1 database (schema: migrations/0001_schema.sql).
+# database_id is a placeholder: create the database with
+# `wrangler d1 create dac-shop` and paste the returned id here.
+[[d1_databases]]
+binding = "DB"
+database_name = "dac-shop"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# R2 bucket for product images (default StorageProvider, DESIGN.md §2.3).
+# bucket_name is the default; create the bucket before first deploy.
+[[r2_buckets]]
+binding = "ASSETS"
+bucket_name = "dac-shop-assets"
+
+# Queue for long AI answers (DESIGN.md §4.2). The consumer is added in M6;
+# M1 only declares the binding so the shape is frozen early.
+[[queues.producers]]
+binding = "AI_QUEUE"
+queue = "dac-shop-ai"

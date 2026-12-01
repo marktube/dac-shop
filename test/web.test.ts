@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  WEB_ROUTES,
+  validateCreateOrderRequest,
+  OrderRequestError,
+  canonicalJson,
+  computeRequestHash,
+  checkIdempotency,
+  checkRateLimits,
+} from "../adapters/web/index.ts";
+
+test("web: route table covers the DESIGN.md §5 web routes", () => {
+  const keys = WEB_ROUTES.map((r) => `${r.method} ${r.path}`);
+  assert.ok(keys.includes("GET /api/menu"));
+  assert.ok(keys.includes("POST /api/orders"));
+  assert.ok(keys.includes("GET /o/:token"));
+  assert.ok(keys.includes("GET /history"));
+  // Staff lookup by UUID is session-gated, never public.
+  const staff = WEB_ROUTES.find((r) => r.path === "/api/orders/:uuid");
+  assert.equal(staff?.auth, "session");
+});
+
+test("web: valid order request passes validation", () => {
+  const req = validateCreateOrderRequest({
+    order_uuid: "123e4567-e89b-12d3-a456-426614174000",
+    lines: [{ product_id: "latte", qty: 2 }],
+    fulfillment_mode: "pickup",
+    source: "direct",
+  });
+  assert.equal(req.order_uuid, "123e4567-e89b-12d3-a456-426614174000");
+});
+
+test("web: bad UUID / empty lines / missing fulfilment are rejected", () => {
+  assert.throws(
+    () =>
+      validateCreateOrderRequest({
+        order_uuid: "not-a-uuid",
+        lines: [{ product_id: "latte", qty: 1 }],
+        fulfillment_mode: "pickup",
+        source: "direct",
+      }),
+    OrderRequestError,
+  );
+  assert.throws(
+    () =>
+      validateCreateOrderRequest({
+        order_uuid: "123e4567-e89b-12d3-a456-426614174000",
+        lines: [],
+        fulfillment_mode: "pickup",
+        source: "direct",
+      }),
+    OrderRequestError,
+  );
+  assert.throws(
+    () =>
+      validateCreateOrderRequest({
+        order_uuid: "123e4567-e89b-12d3-a456-426614174000",
+        lines: [{ product_id: "latte", qty: 1 }],
+        fulfillment_mode: "",
+        source: "direct",
+      }),
+    OrderRequestError,
+  );
+});
+
+test("web: idempotency — new, same, and 409 on same UUID + different body", () => {
+  const body = { order_uuid: "u", lines: [{ product_id: "latte", qty: 1 }] };
+  const hash = computeRequestHash(body);
+  assert.equal(checkIdempotency(null, hash), "new");
+  assert.equal(checkIdempotency(hash, hash), "same");
+  // Key order must not change the hash.
+  assert.equal(computeRequestHash({ b: 1, a: 2 }), computeRequestHash({ a: 2, b: 1 }));
+  assert.notEqual(canonicalJson({ a: 1 }), canonicalJson({ a: 2 }));
+  assert.throws(
+    () => checkIdempotency(hash, computeRequestHash({ ...body, lines: [{ product_id: "tea", qty: 1 }] })),
+    (e: unknown) => (e as Error & { status: number }).status === 409,
+  );
+});
+
+test("web: rate limits — unset means no limit, set limits block", () => {
+  assert.deepEqual(checkRateLimits({}, 999, 999), { allowed: true });
+  assert.deepEqual(checkRateLimits({ max_open_orders: 20 }, 19, 0), { allowed: true });
+  assert.equal(checkRateLimits({ max_open_orders: 20 }, 20, 0).allowed, false);
+  assert.equal(checkRateLimits({ max_orders_per_min: 5 }, 0, 5).allowed, false);
+  assert.equal(checkRateLimits({ max_orders_per_min: 5 }, 0, 4).allowed, true);
+});
