@@ -8,17 +8,38 @@
 import type { ShopDb } from "./db.ts";
 import type { ShopLimits } from "./index.ts";
 
+/** One public team member (M2.2): name as given, role in both languages. */
+export interface TeamMember {
+  name: string;
+  role: string;
+  roleEn: string;
+  /** Alias shown in parentheses, e.g. 刘彦超（初号机）; kept as-is in both languages. */
+  note?: string;
+}
+
 export interface ShopConfig {
   brandName: string;
   brandNameEn: string;
   shortName: string;
   slogan: string;
+  sloganEn: string;
   story: string;
+  storyEn: string;
   tagline: string;
+  taglineEn: string;
+  /** Café-intro paragraphs (brand.intro / brand.intro_en, "\n\n"-separated). */
+  intro: string;
+  introEn: string;
+  /** Public team list, in display order (brand.team, M2.2). */
+  team: TeamMember[];
+  /** Series id -> English series name (menu.series_en, M2.2). */
+  seriesNamesEn: Record<string, string>;
   address: string;
   openingHours: string;
   contact: string;
+  contactEn: string;
   pickupNote: string;
+  pickupNoteEn: string;
   timezone: string;
   locale: string;
   currencyUnit: string;
@@ -46,6 +67,13 @@ export const FULFILLMENT_MODE_LABELS: Readonly<Record<string, string>> = {
   dine_in: "堂食",
 };
 
+/** English fulfilment-mode labels (M2.2). */
+export const FULFILLMENT_MODE_LABELS_EN: Readonly<Record<string, string>> = {
+  pickup: "Pickup in store",
+  deliver_to_desk: "Delivery to desk",
+  dine_in: "Dine in",
+};
+
 /** Field labels for the desk-delivery fulfilment fields (generic). */
 export const DESK_FIELD_LABEL = "工位 / 房间号";
 
@@ -54,12 +82,21 @@ export const DEFAULT_CONFIG: ShopConfig = {
   brandNameEn: "My Coffee Shop",
   shortName: "",
   slogan: "",
+  sloganEn: "",
   story: "",
+  storyEn: "",
   tagline: "",
+  taglineEn: "",
+  intro: "",
+  introEn: "",
+  team: [],
+  seriesNamesEn: {},
   address: "",
   openingHours: "",
   contact: "",
+  contactEn: "",
   pickupNote: "到店自取",
+  pickupNoteEn: "Pickup in store",
   timezone: "Asia/Shanghai",
   locale: "zh-CN",
   currencyUnit: "CNY",
@@ -89,6 +126,49 @@ function parsePositiveInt(raw: string | null): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
+/** Parses the brand.team settings JSON; malformed entries are dropped. */
+function parseTeam(raw: string | null): TeamMember[] {
+  if (raw === null || raw === "") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: TeamMember[] = [];
+    for (const m of parsed as Record<string, unknown>[]) {
+      if (typeof m !== "object" || m === null) continue;
+      const name = m["name"];
+      const role = m["role"];
+      if (typeof name !== "string" || name === "" || typeof role !== "string" || role === "") continue;
+      const roleEn = m["role_en"];
+      const note = m["note"];
+      out.push({
+        name,
+        role,
+        roleEn: typeof roleEn === "string" && roleEn !== "" ? roleEn : role,
+        note: typeof note === "string" && note !== "" ? note : undefined,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Parses a string->string JSON map; invalid JSON degrades to empty. */
+function parseStringMap(raw: string | null): Record<string, string> {
+  if (raw === null || raw === "") return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && v !== "") out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** Loads the shop configuration from the settings table. */
 export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
   const settings = await db.listSettings();
@@ -103,12 +183,21 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     brandNameEn: pick("brand.name_en") ?? DEFAULT_CONFIG.brandNameEn,
     shortName: pick("brand.short_name") ?? "",
     slogan: pick("brand.slogan") ?? "",
+    sloganEn: pick("brand.slogan_en") ?? "",
     story: pick("brand.story") ?? "",
+    storyEn: pick("brand.story_en") ?? "",
     tagline: pick("brand.tagline") ?? "",
+    taglineEn: pick("brand.tagline_en") ?? "",
+    intro: pick("brand.intro") ?? "",
+    introEn: pick("brand.intro_en") ?? "",
+    team: parseTeam(pick("brand.team")),
+    seriesNamesEn: parseStringMap(pick("menu.series_en")),
     address: pick("shop.address") ?? "",
     openingHours: pick("shop.opening_hours") ?? "",
     contact: pick("shop.contact") ?? "",
+    contactEn: pick("shop.contact_en") ?? "",
     pickupNote: pick("shop.pickup_note") ?? DEFAULT_CONFIG.pickupNote,
+    pickupNoteEn: pick("shop.pickup_note_en") ?? DEFAULT_CONFIG.pickupNoteEn,
     timezone: pick("shop.timezone") ?? DEFAULT_CONFIG.timezone,
     locale: pick("shop.locale") ?? DEFAULT_CONFIG.locale,
     currencyUnit: pick("price.unit") ?? DEFAULT_CONFIG.currencyUnit,

@@ -28,12 +28,21 @@ export interface SeedMenuFile {
   }[];
 }
 
+export interface SeedTeamMember {
+  name: string;
+  role: string;
+  role_en?: string;
+  note?: string;
+}
+
 export interface SeedBrandFile {
   brand?: Record<string, string | null>;
   shop?: Record<string, string | null>;
   price?: { unit?: string; minor_unit?: number };
   fulfillment?: { modes?: string[] };
   limits?: Record<string, number | null>;
+  /** Shop team (public page, M2.2): ordered list, names as given. */
+  team?: SeedTeamMember[];
 }
 
 export interface SeedProduct {
@@ -104,12 +113,22 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.name_en", brand.brand?.name_en);
   set("brand.short_name", brand.brand?.short_name);
   set("brand.slogan", brand.brand?.slogan);
+  set("brand.slogan_en", brand.brand?.slogan_en);
   set("brand.story", brand.brand?.story);
+  set("brand.story_en", brand.brand?.story_en);
   set("brand.tagline", brand.brand?.tagline);
+  set("brand.tagline_en", brand.brand?.tagline_en);
+  set("brand.intro", brand.brand?.intro);
+  set("brand.intro_en", brand.brand?.intro_en);
+  if (Array.isArray(brand.team) && brand.team.length > 0) {
+    out["brand.team"] = JSON.stringify(brand.team);
+  }
   set("shop.address", brand.shop?.address);
   set("shop.opening_hours", brand.shop?.opening_hours);
   set("shop.contact", brand.shop?.contact);
+  set("shop.contact_en", brand.shop?.contact_en);
   set("shop.pickup_note", brand.shop?.pickup_note);
+  set("shop.pickup_note_en", brand.shop?.pickup_note_en);
   set("shop.timezone", brand.shop?.timezone);
   set("shop.locale", brand.shop?.locale);
   set("price.unit", brand.price?.unit);
@@ -119,5 +138,19 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   }
   set("limits.max_open_orders", brand.limits?.max_open_orders);
   set("limits.max_orders_per_min", brand.limits?.max_orders_per_min);
+  return out;
+}
+
+/**
+ * Series English names from a seed menu file (M2.2): series id ->
+ * English name, for the bilingual series headings. The products table
+ * stores only the Chinese series name, so this map is seeded as the
+ * `menu.series_en` settings key (see scripts/make-seed-sql.mjs).
+ */
+export function seriesNamesEnFromSeedMenu(menu: SeedMenuFile): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const series of menu.series) {
+    if (series.name_en) out[series.id] = series.name_en;
+  }
   return out;
 }

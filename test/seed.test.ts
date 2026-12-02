@@ -110,10 +110,21 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["price.minor_unit"], "100");
   assert.equal(settings["fulfillment.modes"], '["pickup","deliver_to_desk"]');
   assert.equal(settings["shop.timezone"], "Asia/Shanghai");
-  // Nulls are skipped: no limits keys (Q8 undecided), no opening hours.
+  // M2.2: opening hours + contact are set now (hours 9:00-17:00; the
+  // contact channel is the Official Account, never a personal number).
+  assert.equal(settings["shop.opening_hours"], "9:00-17:00");
+  assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
+  assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
+  // M2.2: intro + team seed as settings (team = 12 members, full names).
+  assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
+  assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
+  const team = JSON.parse(settings["brand.team"] ?? "[]") as { name: string; role: string }[];
+  assert.equal(team.length, 12);
+  assert.equal(team.find((m) => m.role === "特聘拉花师")?.name, "赵若男");
+  assert.equal(team.find((m) => m.role === "市场总监")?.name, "蒋婷");
+  assert.ok(!team.some((m) => m.role.includes("师傅")), "no 师傅 suffix on the latte-artist title");
+  // Nulls are skipped: no limits keys (Q8 undecided).
   assert.ok(!("limits.max_open_orders" in settings));
-  assert.ok(!("shop.opening_hours" in settings));
-  assert.ok(!("shop.contact" in settings));
 });
 
 test("seed: generated seed.sql applies and matches a fresh regeneration", () => {
@@ -128,7 +139,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 13);
+  assert.equal(settingCount.n, 24); // 13 (M1) + 11 bilingual/team keys (M2.2).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };

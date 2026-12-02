@@ -35,6 +35,7 @@ import {
   type ShopDb,
 } from "./db.ts";
 import { loadShopConfig, type ShopConfig } from "./config.ts";
+import { parseLang } from "./i18n.ts";
 import {
   displayProducts,
   renderErrorPage,
@@ -426,7 +427,10 @@ export async function handleWebRequest(
       const config = await loadShopConfig(db);
       const rows = await db.listProducts();
       const products = displayProducts(rows);
-      return htmlResponse(renderOrderPage(config, products, { hero: path === "/" }));
+      // Bilingual storefront (M2.2): ?lang=en renders the English page;
+      // anything else is Chinese. The toggle links back to this same path.
+      const lang = parseLang(url.searchParams.get("lang"));
+      return htmlResponse(renderOrderPage(config, products, { hero: path === "/", lang }));
     }
     if (method === "GET" && path === "/api/menu") {
       const config = await loadShopConfig(db);

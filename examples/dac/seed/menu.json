@@ -61,14 +61,17 @@
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -79,19 +82,23 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         },
@@ -120,9 +127,11 @@
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -133,9 +142,11 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         },
@@ -164,19 +175,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -187,19 +202,23 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         },
@@ -229,19 +248,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -252,19 +275,23 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         }
@@ -301,19 +328,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -324,14 +355,17 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         }
@@ -368,19 +402,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -391,19 +429,23 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         },
@@ -432,19 +474,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -455,19 +501,23 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         }
@@ -504,19 +554,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -527,19 +581,23 @@
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 },
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "No sugar"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         },
@@ -568,19 +626,23 @@
                 {
                   "id": "hot",
                   "label": "热",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Hot"
                 },
                 {
                   "id": "standard-ice",
                   "label": "标准冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular ice"
                 },
                 {
                   "id": "less-ice",
                   "label": "少冰",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less ice"
                 }
-              ]
+              ],
+              "name_en": "Temperature"
             },
             {
               "id": "sweetness",
@@ -591,14 +653,17 @@
                 {
                   "id": "standard-sugar",
                   "label": "标准甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Regular sweetness"
                 },
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
+                  "price_delta": 0,
+                  "label_en": "Less sweet"
                 }
-              ]
+              ],
+              "name_en": "Sweetness"
             }
           ]
         }

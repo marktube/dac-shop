@@ -11,7 +11,7 @@
 // Regenerate after editing the example files; do not hand-edit seed.sql.
 
 import { readFileSync } from "node:fs";
-import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+import { productsFromSeedMenu, seriesNamesEnFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const brand = JSON.parse(readFileSync(`${root}examples/dac/brand.json`, "utf8"));
@@ -21,6 +21,12 @@ const sqlStr = (value) => `'${String(value).replace(/'/g, "''")}'`;
 const sqlNull = (value) => (value === null || value === undefined ? "NULL" : sqlStr(value));
 
 const settings = settingsFromSeedBrand(brand);
+// Series English names (M2.2): the products table stores only the
+// Chinese series name, so the bilingual headings read this settings key.
+const seriesEn = seriesNamesEnFromSeedMenu(menu);
+if (Object.keys(seriesEn).length > 0) {
+  settings["menu.series_en"] = JSON.stringify(seriesEn);
+}
 const products = productsFromSeedMenu(menu);
 const now = Date.now();
 

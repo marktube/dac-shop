@@ -6,6 +6,8 @@
 export interface MenuOption {
   id: string;
   label: string;
+  /** English label, shown on the ?lang=en storefront (M2.2). */
+  label_en?: string;
   /** Price delta in the minor unit; 0 for a free option. */
   price_delta: number;
 }
@@ -13,6 +15,8 @@ export interface MenuOption {
 export interface MenuOptionGroup {
   id: string;
   name: string;
+  /** English group name, shown on the ?lang=en storefront (M2.2). */
+  name_en?: string;
   /** True when the customer must pick exactly one option in this group. */
   required: boolean;
   /** Option pre-selected on the order form (must be one of options[].id). */

@@ -1,0 +1,142 @@
+// Bilingual storefront strings (M2.2).
+// Framework UI copy only — no shop identity lives here (DESIGN.md §2.2:
+// shop names, slogans, addresses and team data come from the settings
+// table via ShopConfig, never from this module). The storefront language
+// is chosen by the ?lang=en query param (default zh), server-rendered,
+// so the pages work without JavaScript.
+
+export type Lang = "zh" | "en";
+
+/** Parses the ?lang= query value; anything but "en" is Chinese. */
+export function parseLang(raw: string | null | undefined): Lang {
+  return raw === "en" ? "en" : "zh";
+}
+
+export interface UiStrings {
+  /** Page title of the compact order page. */
+  orderTitle: string;
+  /** Fallback series heading when a product has no series. */
+  menuFallback: string;
+  quantity: string;
+  maxPerDrink: string;
+  lineNotePlaceholder: string;
+  addToOrder: string;
+  soldOut: string;
+  /** Short sold-out tag next to the price (zh differs from the button). */
+  soldOutTag: string;
+  checkoutTitle: string;
+  deskLabel: string;
+  deskPlaceholder: string;
+  nameLabel: string;
+  namePlaceholder: string;
+  contactLabel: string;
+  contactPlaceholder: string;
+  timeLabel: string;
+  timePlaceholder: string;
+  orderNoteLabel: string;
+  submitOrder: string;
+  submitting: string;
+  cartEmpty: string;
+  cartEmptyShort: string;
+  remove: string;
+  total: string;
+  fillRequired: string;
+  busy: string;
+  orderFailed: string;
+  networkError: string;
+  menuPreparing: string;
+  openingHoursLabel: string;
+  introHeading: string;
+  teamHeading: string;
+  decreaseAria: string;
+  increaseAria: string;
+  /** Label shown on the language toggle (names the OTHER language). */
+  toggleLabel: string;
+}
+
+export const UI: Readonly<Record<Lang, UiStrings>> = {
+  zh: {
+    orderTitle: "点单",
+    menuFallback: "菜单",
+    quantity: "数量",
+    maxPerDrink: "每款最多 4 杯",
+    lineNotePlaceholder: "单品备注（可选）",
+    addToOrder: "加入点单",
+    soldOut: "已售罄",
+    soldOutTag: "售罄",
+    checkoutTitle: "结账信息",
+    deskLabel: "工位 / 房间号",
+    deskPlaceholder: "送餐到工位时填写",
+    nameLabel: "称呼",
+    namePlaceholder: "怎么称呼你",
+    contactLabel: "联系方式",
+    contactPlaceholder: "微信 / 电话",
+    timeLabel: "取餐 / 送达时间",
+    timePlaceholder: "例如：现在做 / 10 分钟后 / 15:30",
+    orderNoteLabel: "整单备注（可选）",
+    submitOrder: "提交订单",
+    submitting: "提交中…",
+    cartEmpty: "购物车还是空的，先加入一杯吧。",
+    cartEmptyShort: "购物车还是空的。",
+    remove: "移除",
+    total: "合计",
+    fillRequired: "请填写称呼、联系方式和取餐 / 送达时间。",
+    busy: "现在太忙了，稍后再试。",
+    orderFailed: "下单失败，请重试。",
+    networkError: "网络异常，请重试。",
+    menuPreparing: "菜单正在准备中，稍后再来。",
+    openingHoursLabel: "营业时间",
+    introHeading: "咖啡厅介绍",
+    teamHeading: "团队",
+    decreaseAria: "减一杯",
+    increaseAria: "加一杯",
+    toggleLabel: "EN",
+  },
+  en: {
+    orderTitle: "Order",
+    menuFallback: "Menu",
+    quantity: "Quantity",
+    maxPerDrink: "Max 4 cups per drink",
+    lineNotePlaceholder: "Note for this drink (optional)",
+    addToOrder: "Add to order",
+    soldOut: "Sold out",
+    soldOutTag: "Sold out",
+    checkoutTitle: "Checkout",
+    deskLabel: "Desk / room number",
+    deskPlaceholder: "Fill in when delivering to your desk",
+    nameLabel: "Name",
+    namePlaceholder: "What should we call you?",
+    contactLabel: "Contact",
+    contactPlaceholder: "WeChat / phone",
+    timeLabel: "Pickup / delivery time",
+    timePlaceholder: "e.g. now / in 10 minutes / 15:30",
+    orderNoteLabel: "Order note (optional)",
+    submitOrder: "Place order",
+    submitting: "Placing order…",
+    cartEmpty: "Your cart is empty — add a drink first.",
+    cartEmptyShort: "Your cart is empty.",
+    remove: "Remove",
+    total: "Total",
+    fillRequired: "Please fill in your name, contact and pickup / delivery time.",
+    busy: "We are busy right now — please try again later.",
+    orderFailed: "Order failed — please try again.",
+    networkError: "Network error — please try again.",
+    menuPreparing: "The menu is being prepared — please come back later.",
+    openingHoursLabel: "Opening hours",
+    introHeading: "About the Café",
+    teamHeading: "Our Team",
+    decreaseAria: "One fewer cup",
+    increaseAria: "One more cup",
+    toggleLabel: "中文",
+  },
+};
+
+/** UI strings for a language. */
+export function ui(lang: Lang): UiStrings {
+  return UI[lang];
+}
+
+/** Href of the language toggle: same path, the other language. */
+export function toggleHref(path: string, lang: Lang): string {
+  return `${path}?lang=${lang === "zh" ? "en" : "zh"}`;
+}
