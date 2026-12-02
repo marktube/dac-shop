@@ -282,6 +282,19 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
   return parts.join("\n");
 }
 
+/** Display name for the team list: a two-character Chinese name gets an
+ *  ideographic space (U+3000, exactly one character wide) between its
+ *  characters, so it occupies the same width as a three-character name
+ *  and the list aligns. Stored data keeps the real name; only the
+ *  rendering pads it. */
+function displayTeamName(name: string): string {
+  const chars = [...name];
+  if (chars.length === 2 && chars.every((c) => /[\u4e00-\u9fff]/.test(c))) {
+    return chars[0] + "　" + chars[1];
+  }
+  return name;
+}
+
 /** Team section (M2.2, layout redesigned M2.4, multi-role M2.5): name
  *  and roles are stacked blocks — the name large, the roles small and
  *  muted below it, joined with " · ". No alias/note is ever rendered
@@ -294,9 +307,10 @@ function teamHtml(config: ShopConfig, lang: Lang): string {
   const items = config.team
     .map((m) => {
       const roles = lang === "en" ? m.rolesEn : m.roles;
+      const displayName = displayTeamName(m.name);
       const name = m.link
-        ? `<a href="${esc(m.link)}">${esc(m.name)}</a>`
-        : esc(m.name);
+        ? `<a href="${esc(m.link)}">${esc(displayName)}</a>`
+        : esc(displayName);
       const referral = m.referralCode
         ? `<span class="referral">${esc(t.referralCodeLabel)} ${esc(m.referralCode)}</span>`
         : "";

@@ -56,7 +56,7 @@ async function get(db: MemoryShopDb, path: string): Promise<{ status: number; te
   return { status: res.status, text: await res.text() };
 }
 
-const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "杨扬", "Muse"];
+const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "杨扬", "郑立勋", "Muse"];
 
 test("showcase: / defaults to Chinese, hero + intro + team + menu views, no ordering", async () => {
   const db = seedDb();
@@ -78,9 +78,17 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes("9:00-17:00"), "opening hours");
   assert.ok(out.text.includes("微信公众号：第一深情咖啡厅"), "contact is the Official Account");
   assert.ok(!out.text.includes("13800000000"), "no personal phone number on the page");
-  // Team: 11 members, both corrections applied (no CTO; 杨扬 is the bean supplier).
+  // Team: 12 members, both corrections applied (no CTO; 杨扬 is the bean supplier).
+  // Two-character names render with an ideographic-space placeholder
+  // (U+3000) between the characters, so they align with three-character
+  // names — strip it here to check the real names, then assert the
+  // placeholder itself below.
+  const teamText = out.text.replace(/　/g, "");
   for (const name of TEAM_NAMES) {
-    assert.ok(out.text.includes(name), `team missing ${name}`);
+    assert.ok(teamText.includes(name), `team missing ${name}`);
+  }
+  for (const padded of ["钱　晨", "蒋　婷", "杨　扬"]) {
+    assert.ok(out.text.includes(padded), `two-char name padded: ${padded}`);
   }
   assert.ok(out.text.includes("特聘拉花师"), "latte-artist title");
   assert.ok(!out.text.includes("拉花师傅"), "no 师傅 suffix anywhere");
@@ -130,9 +138,11 @@ test("showcase: /?lang=en renders the English showcase", async () => {
   ]) {
     assert.ok(out.text.includes(s), `missing en string: ${s}`);
   }
-  // Personal names stay in their original characters in both languages.
+  // Personal names stay in their original characters in both languages
+  // (two-character names carry the U+3000 placeholder here too).
+  const enTeamText = out.text.replace(/　/g, "");
   for (const name of TEAM_NAMES) {
-    assert.ok(out.text.includes(name), `team missing ${name} on the English page`);
+    assert.ok(enTeamText.includes(name), `team missing ${name} on the English page`);
   }
   assert.ok(out.text.includes("9:00-17:00"), "hours on the English page");
   assert.ok(!out.text.includes("拉花师傅"), "no 师傅 suffix on the English page");
