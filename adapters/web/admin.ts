@@ -47,7 +47,7 @@ import {
 } from "./db.ts";
 import { loadShopConfig, type ShopConfig } from "./config.ts";
 import { deliverPendingAlerts, type FetchFn } from "../notify/wecom.ts";
-import { renderErrorPage } from "./render.ts";
+import { renderErrorPage, ORDER_STATUS_LABELS } from "./render.ts";
 import {
   renderAdminLogin,
   renderAdminMenu,
@@ -477,6 +477,13 @@ async function handleAdminApi(
       return jsonResponse(adminOrderJson(confirmed));
     } catch (e) {
       if (e instanceof PayStatusError) {
+        // M2.1.4: the guard reports a non-created order status — say so
+        // plainly instead of the generic "already paid" message.
+        const m = /is (\w+), payment can only be confirmed while created/.exec(e.message);
+        if (m) {
+          const label = ORDER_STATUS_LABELS[m[1] as keyof typeof ORDER_STATUS_LABELS] ?? m[1];
+          return errorJson("PAY_STATUS", `订单${label}，无法确认支付`, 409);
+        }
         return errorJson("PAY_STATUS", "该订单已确认过支付（或不在未支付状态）", 409);
       }
       if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);

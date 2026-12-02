@@ -171,6 +171,7 @@ test("m2.1.4: pay on a cancelled order 409s and leaves pay_status unpaid", async
   const paid = await callAdmin(db, req("POST", `/api/admin/orders/${UUID1}/pay`, {}, headers));
   assert.equal(paid.status, 409, paid.text);
   assert.equal(paid.json?.error, "PAY_STATUS");
+  assert.match(String(paid.json?.message ?? ""), /订单已取消，无法确认支付/);
   const after = await db.getOrderByUuid(UUID1);
   assert.equal(after?.pay_status, "unpaid");
   assert.equal(after?.order_status, "cancelled");
