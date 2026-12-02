@@ -8,7 +8,6 @@
 // so env.DB is cast to the small structural D1Like interface the data
 // layer defines — the binding itself is declared in wrangler.toml.
 
-import { createHash } from "node:crypto";
 import { handleWebRequest } from "../adapters/web/handlers.ts";
 import { handleAdminRequest, type AdminEnv } from "../adapters/web/admin.ts";
 import type { R2BucketLike } from "../adapters/web/assets.ts";
@@ -46,17 +45,6 @@ export default {
   async fetch(request: Request, env: ShopEnv): Promise<Response> {
     const db = new D1ShopDb(env.DB as D1Like);
     const url = new URL(request.url);
-    // TEMPORARY diagnostic (2026-12-02): returns the SHA-256 of the live
-    // WECHAT_ENCODING_AES_KEY so we can identify which key the Worker
-    // actually holds, without revealing the key itself. Remove after use.
-    if (url.pathname === "/__debug-key-hash") {
-      const h = createHash("sha256")
-        .update(env.WECHAT_ENCODING_AES_KEY ?? "", "utf8")
-        .digest("hex");
-      return new Response(JSON.stringify({ sha256: h }), {
-        headers: { "content-type": "application/json" },
-      });
-    }
     if (url.pathname === "/wechat") {
       const wechatEnv: WechatEnv = {
         token: env.WECHAT_TOKEN,
