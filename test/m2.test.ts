@@ -63,8 +63,8 @@ async function call(
 const ORDER_BODY = {
   order_uuid: "123e4567-e89b-12d3-a456-426614174000",
   lines: [
-    { product_id: "geisha-sparkling-americano", qty: 1, options: ["iced", "no-sugar", "standard-ice"] },
-    { product_id: "geisha-dirty", qty: 1, options: ["iced", "no-sugar"] },
+    { product_id: "geisha-sparkling-americano", qty: 1, options: ["standard-ice", "no-sugar"] },
+    { product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"] },
   ],
   fulfillment_mode: "pickup",
   source: "direct",
@@ -148,7 +148,7 @@ test("m2: placing an order prices server-side and returns a lookup token", async
   assert.equal(stored.items[0].price_amount_snapshot, 1800);
   // Options snapshot keeps labels for the lookup page.
   const snap = JSON.parse(stored.items[0].options_snapshot) as Record<string, { label: string }>;
-  assert.equal(snap.temperature?.label, "冰");
+  assert.equal(snap.temperature?.label, "标准冰");
   assert.equal(snap.sweetness?.label, "无糖");
   // Second order gets the next pickup number.
   const out2 = await call(
@@ -197,7 +197,7 @@ test("m2: pricing rejects unknown / sold-out / stale / invalid carts", async () 
     {
       body: {
         ...ORDER_BODY,
-        lines: [{ product_id: "geisha-dirty", qty: 1, options: ["iced", "less-sugar"] }],
+        lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "less-sugar"] }],
       },
       code: "OPTION_INVALID",
     },
@@ -208,7 +208,7 @@ test("m2: pricing rejects unknown / sold-out / stale / invalid carts", async () 
           {
             product_id: "geisha-dirty",
             qty: 1,
-            options: [{ option_id: "iced", price_delta: 500 }],
+            options: [{ option_id: "standard-ice", price_delta: 500 }],
           },
         ],
       },

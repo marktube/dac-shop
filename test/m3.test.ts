@@ -146,7 +146,7 @@ async function placeOrder(
     db,
     req("POST", "/api/orders", {
       order_uuid: uuid,
-      lines: [{ product_id: productId, qty: 1, options: ["iced", "no-sugar"] }],
+      lines: [{ product_id: productId, qty: 1, options: ["standard-ice", "no-sugar"] }],
       fulfillment_mode: "deliver_to_desk",
       source: "direct",
       customer_name: "阿超",
@@ -579,7 +579,7 @@ test("m3: outbox delivery via real SQL — sent, failed, and no-webhook cases", 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         order_uuid: UUID1,
-        lines: [{ product_id: "geisha-dirty", qty: 1, options: ["iced", "no-sugar"] }],
+        lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"] }],
         fulfillment_mode: "deliver_to_desk",
         source: "direct",
         customer_name: "阿超",

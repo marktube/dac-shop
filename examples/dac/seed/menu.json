@@ -56,11 +56,16 @@
               "id": "temperature",
               "name": "温度",
               "required": true,
-              "default_option_id": "iced",
+              "default_option_id": "standard-ice",
               "options": [
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -87,24 +92,6 @@
                   "price_delta": 0
                 }
               ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "standard-ice",
-              "options": [
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
-                  "price_delta": 0
-                }
-              ]
             }
           ]
         },
@@ -128,11 +115,11 @@
               "id": "temperature",
               "name": "温度",
               "required": true,
-              "default_option_id": "iced",
+              "default_option_id": "standard-ice",
               "options": [
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
                   "price_delta": 0
                 }
               ]
@@ -180,8 +167,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -205,29 +197,6 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -263,8 +232,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -288,29 +262,6 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -353,8 +304,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -373,29 +329,6 @@
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -438,8 +371,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -463,29 +401,6 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -520,8 +435,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -545,29 +465,6 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -602,11 +499,21 @@
               "id": "temperature",
               "name": "温度",
               "required": true,
-              "default_option_id": "iced",
+              "default_option_id": "hot",
               "options": [
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "hot",
+                  "label": "热",
+                  "price_delta": 0
+                },
+                {
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -630,24 +537,6 @@
                 {
                   "id": "no-sugar",
                   "label": "无糖",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "standard-ice",
-              "options": [
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -682,8 +571,13 @@
                   "price_delta": 0
                 },
                 {
-                  "id": "iced",
-                  "label": "冰",
+                  "id": "standard-ice",
+                  "label": "标准冰",
+                  "price_delta": 0
+                },
+                {
+                  "id": "less-ice",
+                  "label": "少冰",
                   "price_delta": 0
                 }
               ]
@@ -702,29 +596,6 @@
                 {
                   "id": "less-sugar",
                   "label": "少甜",
-                  "price_delta": 0
-                }
-              ]
-            },
-            {
-              "id": "ice",
-              "name": "冰量",
-              "required": true,
-              "default_option_id": "no-ice",
-              "options": [
-                {
-                  "id": "no-ice",
-                  "label": "不适用",
-                  "price_delta": 0
-                },
-                {
-                  "id": "standard-ice",
-                  "label": "标准冰",
-                  "price_delta": 0
-                },
-                {
-                  "id": "less-ice",
-                  "label": "少冰",
                   "price_delta": 0
                 }
               ]

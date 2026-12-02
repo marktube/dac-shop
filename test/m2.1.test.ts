@@ -137,7 +137,7 @@ async function placeOrder(
     db,
     req("POST", "/api/orders", {
       order_uuid: uuid,
-      lines: [{ product_id: "geisha-dirty", qty: 1, options: ["iced", "no-sugar"] }],
+      lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"] }],
       fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "阿超",
@@ -150,7 +150,7 @@ async function placeOrder(
 
 const ORDER_BODY = {
   order_uuid: UUID1,
-  lines: [{ product_id: "geisha-dirty", qty: 1, options: ["iced", "no-sugar"] }],
+  lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"] }],
   fulfillment_mode: "pickup",
   source: "direct",
   customer_name: "阿超",

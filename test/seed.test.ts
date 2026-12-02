@@ -74,11 +74,25 @@ test("seed: DAC menu flattens to 9 validated products with per-drink constraints
     assert.ok(sweet);
     assert.ok(!sweet.options.some((o) => o.id === "no-sugar"), `${id} must not offer no-sugar`);
   }
-  // Defaults: village latte is hot / standard-sugar / no-ice; sparkling is iced.
+  // M2.1.3: one temperature group per product (hot / standard-ice /
+  // less-ice); the old separate ice group ("冰量") is gone. Village latte
+  // defaults to hot; sparkling defaults to standard-ice.
   const village = byId["geisha-village-latte"];
-  assert.equal(village.option_groups[0].default_option_id, "hot");
-  assert.equal(village.option_groups[2].default_option_id, "no-ice");
-  assert.equal(byId["geisha-sparkling-americano"].option_groups[0].default_option_id, "iced");
+  assert.equal(village.option_groups.length, 2);
+  assert.ok(!village.option_groups.some((g) => g.id === "ice"), "no separate ice group");
+  const temp = village.option_groups.find((g) => g.id === "temperature");
+  assert.ok(temp);
+  assert.equal(temp.default_option_id, "hot");
+  assert.deepEqual(
+    temp.options.map((o) => o.id),
+    ["hot", "standard-ice", "less-ice"],
+  );
+  assert.equal(byId["geisha-sparkling-americano"].option_groups[0].default_option_id, "standard-ice");
+  assert.equal(byId["orange-c-americano"].option_groups[0].default_option_id, "hot");
+  assert.deepEqual(
+    byId["geisha-dirty"].option_groups[0].options.map((o) => o.id),
+    ["standard-ice"],
+  );
   // Badges and tags come through.
   assert.equal(dirty.badge, "招牌款");
   assert.deepEqual(dirty.tags, ["丝滑分层", "醇厚", "奶咖交融"]);
