@@ -199,3 +199,42 @@ npm run check   # 防泄漏
 - 切流（M5）未做：公众号后台回调地址仍指向板上隧道，需店主在公众
   号控制台把 URL 改为 `https://dac.liuyc.uk/wechat`（同 Token/AESKey，
   安全模式），板上脚本留作回滚。
+
+## 2026-12-02 ~19:15 — ROOT CAUSE + FIX (pure-JS AES)
+
+**Symptom:** every safe-mode callback returned 400 "Decryption failed",
+even though the live WECHAT_ENCODING_AES_KEY was hash-proven equal to the
+MP console key, the algorithm matched the official docs, and the board's
+own server decrypted the identical ciphertext fine.
+
+**Root cause:** workerd's node:crypto does NOT implement
+`createDecipheriv`. Proven live via a TEMP `/__debug-decrypt` endpoint:
+`{"ok":false,"error":"Error: [unenv] crypto.createDecipheriv is not implemented yet!"}`.
+The unit tests all run in Node (where createDecipheriv exists), so the
+101-test suite could never catch this. WebCrypto's `subtle` AES-CBC also
+cannot be used directly: it only accepts 16-byte-block PKCS#7 padding,
+while WeChat pads to a 32-byte block. The IP whitelist was ruled out
+with docs (it governs outbound API calls only; the Worker makes none).
+
+**Fix (commit daead5e):**
+- New `adapters/wechat/aes.ts`: pure-TypeScript AES-256-CBC
+  (FIPS 197 test vector 8ea2b7ca516745bfeafc49904b496089 passes; CBC
+  and every 32-byte pad length round-trip in `test/aes.test.ts`).
+- `adapters/wechat/crypto.ts`: encrypt/decrypt now use the pure-JS AES;
+  random prefix via WebCrypto `getRandomValues` (node:crypto
+  `randomBytes` dropped — same unimplemented-API risk).
+- `adapters/wechat/index.ts`: reply nonce + ai_tasks id via WebCrypto
+  `randomHex` (node:crypto `randomBytes` dropped).
+- Both TEMP debug endpoints (`/__debug-key-hash`, `/__debug-decrypt`)
+  removed in the same commit. 104 tests pass.
+
+**Live verification (2026-12-02 ~19:21):** GET verify 200;
+POST sim with the console key → 403 "AppID mismatch" — decrypt now
+succeeds in the live Worker (the 403 is only the placeholder AppID in
+the sim). Both debug endpoints 404; `/__health` 200.
+Next: Chao re-sends "菜单" for the real end-to-end test (real AppID).
+
+**Lesson for M8:** never assume a node:crypto API exists in workerd
+just because `nodejs_compat` is set — verify live. The harness must
+model the real runtime; a Node-only test suite cannot catch
+unimplemented runtime APIs.
