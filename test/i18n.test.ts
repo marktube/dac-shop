@@ -1,4 +1,6 @@
-// M2.2: bilingual storefront (?lang=en) + redesigned / (intro + team).
+// M2.3: single-screen showcase / (SEM-style, click-to-switch views) +
+// bilingual storefront (?lang=en). Ordering lives ONLY on /order now —
+// / has no cart, no checkout form and no order-submission JS.
 // The order API contract is unchanged — the English order form still
 // submits the same POST /api/orders body and gets a 201.
 import test from "node:test";
@@ -28,6 +30,9 @@ function seedDb(): MemoryShopDb {
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
+    description_en: p.description_en,
+    tags_en: JSON.stringify(p.tags_en),
+    badge_en: p.badge_en,
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
@@ -51,55 +56,73 @@ async function get(db: MemoryShopDb, path: string): Promise<{ status: number; te
   return { status: res.status, text: await res.text() };
 }
 
-const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "Muse"];
+const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "杨扬", "Muse"];
 
-test("i18n: / defaults to Chinese, with intro + team + toggle to English", async () => {
+test("showcase: / defaults to Chinese, hero + intro + team + menu views, no ordering", async () => {
   const db = seedDb();
   const out = await get(db, "/");
   assert.equal(out.status, 200);
   assert.match(out.text, /<html lang="zh-CN">/);
-  // Chinese UI copy.
-  for (const s of ["加入点单", "提交订单", "称呼", "联系方式", "取餐 / 送达时间", "结账信息", "数量"]) {
-    assert.ok(out.text.includes(s), `missing zh string: ${s}`);
+  // Single-screen shell: showcase wrapper, header with logo + nav.
+  assert.ok(out.text.includes('class="showcase"'), "showcase wrapper");
+  assert.ok(out.text.includes("第一深情咖啡厅"), "shop Chinese name in the header");
+  assert.ok(out.text.includes("Deepest Affection Café"), "shop English name in the header");
+  for (const label of ["首页", "团队介绍", "菜单", "去点单"]) {
+    assert.ok(out.text.includes(label), `missing nav label: ${label}`);
   }
-  // Intro section: brand story, address, hours, contact channel.
-  assert.ok(out.text.includes("咖啡厅介绍"), "intro heading");
+  // Hero image from R2, with the intro overlaid on it.
+  assert.ok(out.text.includes('src="/assets/images/882902a0ed6b-brand_img_03.webp"'), "hero image");
+  assert.ok(out.text.includes("显著提神，P &lt; 0.01"), "tagline headline (HTML-escaped)");
   assert.ok(out.text.includes("菠萝 × 风筝"), "intro copy");
   assert.ok(out.text.includes("启迪科技大厦 16 楼"), "address");
   assert.ok(out.text.includes("9:00-17:00"), "opening hours");
   assert.ok(out.text.includes("微信公众号：第一深情咖啡厅"), "contact is the Official Account");
   assert.ok(!out.text.includes("13800000000"), "no personal phone number on the page");
-  // Team section: full names, both corrections applied.
-  assert.ok(out.text.includes("团队"), "team heading");
+  // Team: 12 members, both corrections applied (no CTO; 杨扬 is the bean supplier).
   for (const name of TEAM_NAMES) {
     assert.ok(out.text.includes(name), `team missing ${name}`);
   }
   assert.ok(out.text.includes("特聘拉花师"), "latte-artist title");
   assert.ok(!out.text.includes("拉花师傅"), "no 师傅 suffix anywhere");
   assert.ok(!out.text.includes("亭子"), "nickname 亭子 is not on the public page");
-  assert.ok(out.text.includes("蒋婷"), "marketing director by full name");
-  // 刘彦超 (chairman + barista) and 陈业昕 (CTO + intern) hold two roles each.
+  assert.ok(out.text.includes("咖啡豆供应商"), "bean supplier role");
+  assert.ok(!out.text.includes("技术总监"), "no CTO role on the public page");
+  assert.ok(!out.text.includes("Chief Technology Officer"), "no CTO role in English either");
+  // 刘彦超 (chairman + barista) holds two roles; 陈业昕 only one now (intern).
   assert.ok((out.text.match(/刘彦超/g) ?? []).length >= 2, "刘彦超 appears twice");
-  assert.ok((out.text.match(/陈业昕/g) ?? []).length >= 2, "陈业昕 appears twice");
+  assert.equal((out.text.match(/陈业昕/g) ?? []).length, 1, "陈业昕 appears once (intern only)");
   assert.ok(out.text.includes("刘彦超（初号机）"), "chairman alias shown");
-  // Toggle links to the same page in English.
+  // Menu view is present (read-only display): names, prices, descriptions.
+  assert.ok(out.text.includes("浅烘瑰夏气泡冰美式"), "drink name in the menu view");
+  assert.ok(out.text.includes("¥18.00"), "drink price in the menu view");
+  // NO ordering anywhere on /: no checkout form, no add buttons, no cart, no order JS.
+  assert.ok(!out.text.includes('id="checkout-form"'), "no checkout form on /");
+  assert.ok(!out.text.includes('id="customer_name"'), "no name field on /");
+  assert.ok(!out.text.includes("data-add"), "no add-to-order buttons on /");
+  assert.ok(!out.text.includes('id="cart"'), "no cart on /");
+  assert.ok(!out.text.includes("checkout-form"), "no checkout JS on /");
+  assert.ok(!out.text.includes("/api/orders"), "no order submission on /");
+  // The order CTA goes to /order.
+  assert.ok(out.text.includes('href="/order"'), "order CTA links to /order");
+  // Toggle links to the same page in English; the intro view is the default (no-JS safe).
   assert.ok(out.text.includes('href="/?lang=en"'), "toggle to English");
   assert.ok(out.text.includes(">EN<"), "toggle label");
-  // Chinese cart script strings.
-  assert.ok(out.text.includes("购物车还是空的"), "zh cart script");
+  assert.ok(out.text.includes('id="view-intro"'), "intro view present");
+  assert.ok(out.text.includes('id="view-team" hidden'), "team view hidden by default");
+  assert.ok(out.text.includes('id="view-menu" hidden'), "menu view hidden by default");
 });
 
-test("i18n: /?lang=en renders the English page end to end", async () => {
+test("showcase: /?lang=en renders the English showcase", async () => {
   const db = seedDb();
   const out = await get(db, "/?lang=en");
   assert.equal(out.status, 200);
   assert.match(out.text, /<html lang="en">/);
   for (const s of [
-    "Add to order", "Place order", "Name", "Contact", "Pickup / delivery time",
-    "Checkout", "Quantity", "About the Café", "Our Team", "Opening hours",
-    "Geisha Lab", "Temperature", "Sweetness", "Hot", "Regular ice", "No sugar",
-    "Light-Roast Geisha Sparkling Iced Americano", "Chairman", "Guest Latte Artist",
-    "Marketing Director", "Board Secretary", "Barista Intern",
+    "Home", "Our Team", "Menu", "Order now", "About the Café",
+    "Noticeably uplifting, P &lt; 0.01", "Opening hours",
+    "Geisha Lab", "Light-Roast Geisha Sparkling Iced Americano",
+    "Chairman", "Guest Latte Artist", "Marketing Director",
+    "Board Secretary", "Barista Intern", "Coffee Bean Supplier",
     "WeChat Official Account: 第一深情咖啡厅",
   ]) {
     assert.ok(out.text.includes(s), `missing en string: ${s}`);
@@ -110,44 +133,63 @@ test("i18n: /?lang=en renders the English page end to end", async () => {
   }
   assert.ok(out.text.includes("9:00-17:00"), "hours on the English page");
   assert.ok(!out.text.includes("拉花师傅"), "no 师傅 suffix on the English page");
-  // Toggle links back to the same page in Chinese.
+  assert.ok(!out.text.includes("技术总监"), "no CTO on the English page");
+  // No ordering on the English showcase either; toggle back to Chinese.
+  assert.ok(!out.text.includes('id="checkout-form"'), "no checkout form on the English showcase");
   assert.ok(out.text.includes('href="/?lang=zh"'), "toggle to Chinese");
   assert.ok(out.text.includes(">中文<"), "toggle label");
-  // English cart script strings, no Chinese UI copy left in the script.
-  assert.ok(out.text.includes("Your cart is empty"), "en cart script");
-  assert.ok(out.text.includes("Please fill in your name"), "en validation message");
-  assert.ok(!out.text.includes("购物车还是空的"), "no zh cart strings on the English page");
+  assert.ok(out.text.includes('href="/order?lang=en"'), "order CTA preserves English");
 });
 
-test("i18n: /order is the compact page (no intro/team) in both languages", async () => {
+test("showcase: ?view=team and ?view=menu open that view initially", async () => {
+  const db = seedDb();
+  const team = await get(db, "/?view=team");
+  assert.equal(team.status, 200);
+  assert.ok(team.text.includes('id="view-team"'), "team view present");
+  assert.ok(!team.text.includes('id="view-team" hidden'), "team view visible");
+  assert.ok(team.text.includes('id="view-intro" hidden'), "intro view hidden");
+  assert.ok(team.text.includes('showcase-header solid'), "header solid on the team view");
+  assert.ok(team.text.includes('href="/?lang=en&amp;view=team"'), "toggle preserves the team view");
+
+  const menu = await get(db, "/?view=menu");
+  assert.equal(menu.status, 200);
+  assert.ok(menu.text.includes('id="view-menu"'), "menu view present");
+  assert.ok(!menu.text.includes('id="view-menu" hidden'), "menu view visible");
+  assert.ok(menu.text.includes('href="/?lang=en&amp;view=menu"'), "toggle preserves the menu view");
+
+  const bogus = await get(db, "/?view=bogus");
+  assert.equal(bogus.status, 200);
+  assert.ok(!bogus.text.includes('id="view-intro" hidden'), "unknown view falls back to intro");
+});
+
+test("showcase: /order is still the full ordering page in both languages", async () => {
   const db = seedDb();
   const zh = await get(db, "/order");
   assert.equal(zh.status, 200);
   assert.ok(zh.text.includes("加入点单"), "zh order form");
   assert.ok(zh.text.includes('href="/order?lang=en"'), "toggle preserves /order path");
-  assert.ok(!zh.text.includes("咖啡厅介绍"), "no intro on the compact page");
-  assert.ok(!zh.text.includes("团队"), "no team on the compact page");
   assert.ok(zh.text.includes('id="checkout-form"'), "checkout form present");
   assert.ok(zh.text.includes('id="customer_name"'), "name field present");
+  assert.ok(zh.text.includes("购物车还是空的"), "zh cart script");
 
   const en = await get(db, "/order?lang=en");
   assert.equal(en.status, 200);
   assert.ok(en.text.includes("Add to order"), "en order form");
   assert.ok(en.text.includes("Place order"), "en submit button");
   assert.ok(en.text.includes('href="/order?lang=zh"'), "toggle back to Chinese");
-  assert.ok(!en.text.includes("咖啡厅介绍"), "no intro on the English compact page");
   assert.ok(en.text.includes('id="checkout-form"'), "checkout form present in English");
+  assert.ok(en.text.includes("Your cart is empty"), "en cart script");
 });
 
-test("i18n: unknown ?lang= falls back to Chinese", async () => {
+test("showcase: unknown ?lang= falls back to Chinese", async () => {
   const db = seedDb();
   const out = await get(db, "/?lang=fr");
   assert.equal(out.status, 200);
-  assert.ok(out.text.includes("加入点单"), "fallback is Chinese");
-  assert.ok(!out.text.includes("Add to order"), "no English strings on fallback");
+  assert.ok(out.text.includes("首页"), "fallback is Chinese");
+  assert.ok(!out.text.includes(">Home<"), "no English nav on fallback");
 });
 
-test("i18n: the English order form still submits (API contract unchanged)", async () => {
+test("showcase: the English order form still submits (API contract unchanged)", async () => {
   const db = seedDb();
   const en = await get(db, "/order?lang=en");
   assert.equal(en.status, 200);
@@ -172,7 +214,7 @@ test("i18n: the English order form still submits (API contract unchanged)", asyn
   assert.ok(body.lookup_url.startsWith("/o/"), "lookup url returned");
 });
 
-test("i18n: series English names come from the seed (no hardcoded map)", async () => {
+test("showcase: series English names come from the seed (no hardcoded map)", async () => {
   const db = seedDb();
   const en = await get(db, "/?lang=en");
   for (const name of ["Geisha Lab", "Tea-Milk Coffee Series", "Inspiration Collaboration Series", "Fruity Variable Series"]) {
@@ -191,6 +233,9 @@ test("i18n: series English names come from the seed (no hardcoded map)", async (
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
+    description_en: p.description_en,
+    tags_en: JSON.stringify(p.tags_en),
+    badge_en: p.badge_en,
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
@@ -200,5 +245,99 @@ test("i18n: series English names come from the seed (no hardcoded map)", async (
   const fallback = await get(dbNoSeries, "/?lang=en");
   assert.equal(fallback.status, 200);
   assert.ok(fallback.text.includes("瑰夏研究所"), "series heading falls back to Chinese");
-  assert.ok(fallback.text.includes("Add to order"), "rest of the page is still English");
+});
+
+test("i18n: ?lang=en renders English descriptions/tags/badges, no Chinese description remains", async () => {
+  const db = seedDb();
+  const menu = JSON.parse(readFileSync(`${ROOT}examples/dac/seed/menu.json`, "utf8"));
+  const zhDescriptions: string[] = [];
+  const zhBadges = new Set<string>();
+  const zhTagsJoined: string[] = [];
+  for (const series of menu.series) {
+    for (const p of series.products) {
+      zhDescriptions.push(p.description);
+      if (p.badge) zhBadges.add(p.badge);
+      // Tags render as one " · "-joined string; check the whole string so a
+      // tag that is also a substring of a drink name (e.g. 中烘 in 中烘瑰夏
+      // Dirty, shown as the secondary name) does not false-positive.
+      if (p.tags?.length > 0) zhTagsJoined.push(p.tags.join(" · "));
+    }
+  }
+  for (const path of ["/?lang=en", "/order?lang=en"]) {
+    const out = await get(db, path);
+    assert.equal(out.status, 200, path);
+    // Two drinks, English description + badge + tags (HTML-escaped: & -> &amp;).
+    assert.ok(
+      out.text.includes("Light-roast Geisha&#39;s bright floral-fruity notes") ||
+        out.text.includes("Light-roast Geisha's bright floral-fruity notes"),
+      `${path}: sparkling English description`,
+    );
+    assert.ok(out.text.includes("Floral &amp; fruity"), `${path}: sparkling English tag`);
+    assert.ok(out.text.includes("Medium-roast Geisha brings a steadier sweetness"), `${path}: dirty English description`);
+    assert.ok(out.text.includes("Silky layers"), `${path}: dirty English tag`);
+    assert.ok(out.text.includes("Milk &amp; coffee in harmony"), `${path}: dirty English tag`);
+    assert.ok(out.text.includes("Signature"), `${path}: English badge`);
+    assert.ok(out.text.includes("Everyday favourite"), `${path}: village English badge`);
+    // No Chinese description, badge or tag string remains on the English page.
+    // Badges render inside <span class="badge">…</span>; check that form so a
+    // badge that is also part of a drink name (限定款 in 茶颜悦色联名限定款,
+    // shown as the secondary name) does not false-positive.
+    for (const desc of zhDescriptions) {
+      assert.ok(!out.text.includes(desc), `${path}: Chinese description leaked: ${desc}`);
+    }
+    for (const badge of zhBadges) {
+      assert.ok(!out.text.includes(`<span class="badge">${badge}</span>`), `${path}: Chinese badge leaked: ${badge}`);
+    }
+    for (const tags of zhTagsJoined) {
+      assert.ok(!out.text.includes(tags), `${path}: Chinese tags leaked: ${tags}`);
+    }
+  }
+});
+
+test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", async () => {
+  const db = seedDb();
+  const fallbackProduct: ProductRow = {
+    product_id: "fallback-drink",
+    name: "测试饮品",
+    name_en: "Fallback Drink",
+    price_amount: 1500,
+    category: "geisha-lab",
+    series: "瑰夏研究所",
+    badge: "招牌款",
+    badge_en: null,
+    tags: JSON.stringify(["花果香"]),
+    tags_en: JSON.stringify([]),
+    description: "这是一杯没有英文描述的测试饮品。",
+    description_en: null,
+    option_groups: JSON.stringify([]),
+    image_key: null,
+    available: 1,
+    sort_order: 999,
+  };
+  await db.upsertProduct(
+    {
+      product_id: fallbackProduct.product_id,
+      name: fallbackProduct.name,
+      name_en: fallbackProduct.name_en,
+      price_amount: fallbackProduct.price_amount,
+      category: fallbackProduct.category,
+      series: fallbackProduct.series,
+      badge: fallbackProduct.badge,
+      badge_en: null,
+      tags: ["花果香"],
+      tags_en: [],
+      description: fallbackProduct.description,
+      description_en: null,
+      option_groups: [],
+      image_key: null,
+      available: 1,
+      sort_order: 999,
+    },
+    NOW,
+  );
+  const out = await get(db, "/?lang=en");
+  assert.equal(out.status, 200);
+  assert.ok(out.text.includes("这是一杯没有英文描述的测试饮品。"), "Chinese description used as fallback");
+  assert.ok(out.text.includes("花果香"), "Chinese tag used as fallback");
+  assert.ok(out.text.includes("招牌款"), "Chinese badge used as fallback");
 });

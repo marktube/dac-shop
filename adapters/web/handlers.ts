@@ -38,9 +38,11 @@ import { loadShopConfig, type ShopConfig } from "./config.ts";
 import { parseLang } from "./i18n.ts";
 import {
   displayProducts,
+  parseShowcaseView,
   renderErrorPage,
   renderLookupPage,
   renderOrderPage,
+  renderShowcasePage,
   type DisplayProduct,
 } from "./render.ts";
 import { handleAssetRequest, type R2BucketLike } from "./assets.ts";
@@ -392,8 +394,11 @@ function menuJson(config: ShopConfig, rows: readonly ProductRow[]): Response {
       category: p.category,
       series: p.series,
       badge: p.badge,
+      badge_en: p.badge_en,
       tags: p.tags,
+      tags_en: p.tags_en,
       description: p.description,
+      description_en: p.description_en,
       image_key: p.image_key,
       available: p.available,
       sort_order: p.sort_order,
@@ -423,14 +428,22 @@ export async function handleWebRequest(
     if (method === "GET" && path.startsWith("/assets/")) {
       return handleAssetRequest(request, opts.assets);
     }
-    if (method === "GET" && (path === "/" || path === "/order")) {
+    if (method === "GET" && path === "/") {
       const config = await loadShopConfig(db);
       const rows = await db.listProducts();
       const products = displayProducts(rows);
-      // Bilingual storefront (M2.2): ?lang=en renders the English page;
-      // anything else is Chinese. The toggle links back to this same path.
+      // Bilingual showcase (M2.3): ?lang=en renders the English page;
+      // ?view=team|menu opens that view initially (default: intro hero).
       const lang = parseLang(url.searchParams.get("lang"));
-      return htmlResponse(renderOrderPage(config, products, { hero: path === "/", lang }));
+      const view = parseShowcaseView(url.searchParams.get("view"));
+      return htmlResponse(renderShowcasePage(config, products, { lang, view }));
+    }
+    if (method === "GET" && path === "/order") {
+      const config = await loadShopConfig(db);
+      const rows = await db.listProducts();
+      const products = displayProducts(rows);
+      const lang = parseLang(url.searchParams.get("lang"));
+      return htmlResponse(renderOrderPage(config, products, { lang }));
     }
     if (method === "GET" && path === "/api/menu") {
       const config = await loadShopConfig(db);

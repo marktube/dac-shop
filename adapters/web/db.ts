@@ -67,7 +67,13 @@ export interface ProductRow {
   badge: string | null;
   /** JSON array of flavour tags. */
   tags: string;
+  /** JSON array of English flavour tags (M2.3); null = fall back to tags. */
+  tags_en: string | null;
   description: string | null;
+  /** English description (M2.3); null = fall back to description. */
+  description_en: string | null;
+  /** English badge (M2.3); null = fall back to badge. */
+  badge_en: string | null;
   /** JSON array of option groups (core/menu.ts MenuOptionGroup). */
   option_groups: string;
   image_key: string | null;
@@ -291,8 +297,11 @@ export interface ProductInput {
   category: string | null;
   series: string | null;
   badge: string | null;
+  badge_en: string | null;
   tags: string[];
+  tags_en: string[];
   description: string | null;
+  description_en: string | null;
   option_groups: import("../../core/menu.ts").MenuOptionGroup[];
   image_key: string | null;
   available: number;
@@ -419,7 +428,7 @@ export class D1ShopDb implements ShopDb {
     const { results } = await this.db
       .prepare(
         "SELECT product_id, name, name_en, price_amount, category, series, badge, tags, " +
-          "description, option_groups, image_key, available, sort_order " +
+          "description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order " +
           "FROM products ORDER BY sort_order ASC, product_id ASC",
       )
       .all<ProductRow>();
@@ -763,13 +772,14 @@ export class D1ShopDb implements ShopDb {
     await this.db
       .prepare(
         "INSERT INTO products (product_id, name, name_en, price_amount, category, " +
-          "series, badge, tags, description, option_groups, image_key, available, " +
-          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, " +
+          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, " +
           "name_en = excluded.name_en, price_amount = excluded.price_amount, " +
           "category = excluded.category, series = excluded.series, " +
           "badge = excluded.badge, tags = excluded.tags, " +
-          "description = excluded.description, option_groups = excluded.option_groups, " +
+          "description = excluded.description, description_en = excluded.description_en, " +
+          "tags_en = excluded.tags_en, badge_en = excluded.badge_en, option_groups = excluded.option_groups, " +
           "image_key = excluded.image_key, available = excluded.available, " +
           "sort_order = excluded.sort_order, updated_at = excluded.updated_at",
       )
@@ -783,6 +793,9 @@ export class D1ShopDb implements ShopDb {
         product.badge,
         JSON.stringify(product.tags),
         product.description,
+        product.description_en,
+        JSON.stringify(product.tags_en),
+        product.badge_en,
         JSON.stringify(product.option_groups),
         product.image_key,
         product.available,
@@ -1329,8 +1342,11 @@ export class MemoryShopDb implements ShopDb {
       category: product.category,
       series: product.series,
       badge: product.badge,
+      badge_en: product.badge_en,
       tags: JSON.stringify(product.tags),
+      tags_en: JSON.stringify(product.tags_en),
       description: product.description,
+      description_en: product.description_en,
       option_groups: JSON.stringify(product.option_groups),
       image_key: product.image_key,
       available: product.available,

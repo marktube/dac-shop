@@ -48,6 +48,12 @@ export interface UiStrings {
   openingHoursLabel: string;
   introHeading: string;
   teamHeading: string;
+  /** Showcase nav (M2.3, single-screen /): home / team / menu views. */
+  navHome: string;
+  navTeam: string;
+  navMenu: string;
+  /** CTA to the order page (M2.3, / has no ordering of its own). */
+  orderNow: string;
   decreaseAria: string;
   increaseAria: string;
   /** Label shown on the language toggle (names the OTHER language). */
@@ -88,6 +94,10 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     openingHoursLabel: "营业时间",
     introHeading: "咖啡厅介绍",
     teamHeading: "团队",
+    navHome: "首页",
+    navTeam: "团队介绍",
+    navMenu: "菜单",
+    orderNow: "去点单",
     decreaseAria: "减一杯",
     increaseAria: "加一杯",
     toggleLabel: "EN",
@@ -125,6 +135,10 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     openingHoursLabel: "Opening hours",
     introHeading: "About the Café",
     teamHeading: "Our Team",
+    navHome: "Home",
+    navTeam: "Our Team",
+    navMenu: "Menu",
+    orderNow: "Order now",
     decreaseAria: "One fewer cup",
     increaseAria: "One more cup",
     toggleLabel: "中文",

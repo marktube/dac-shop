@@ -21,8 +21,11 @@ export interface SeedMenuFile {
       image_key: string | null;
       sort: number;
       badge?: string;
+      badge_en?: string;
       tags?: string[];
+      tags_en?: string[];
       description?: string;
+      description_en?: string;
       option_groups?: MenuOptionGroup[];
     }[];
   }[];
@@ -53,8 +56,11 @@ export interface SeedProduct {
   category: string;
   series: string;
   badge: string | null;
+  badge_en: string | null;
   tags: string[];
+  tags_en: string[];
   description: string | null;
+  description_en: string | null;
   option_groups: MenuOptionGroup[];
   image_key: string | null;
   available: number;
@@ -74,8 +80,11 @@ export function productsFromSeedMenu(menu: SeedMenuFile): SeedProduct[] {
         category: series.id,
         series: series.name,
         badge: p.badge ?? null,
+        badge_en: p.badge_en ?? null,
         tags: p.tags ?? [],
+        tags_en: p.tags_en ?? [],
         description: p.description ?? null,
+        description_en: p.description_en ?? null,
         option_groups: p.option_groups ?? [],
         image_key: p.image_key ?? null,
         available: p.available,
@@ -91,8 +100,11 @@ export function productsFromSeedMenu(menu: SeedMenuFile): SeedProduct[] {
     category: p.category,
     series: p.series,
     badge: p.badge ?? undefined,
+    badge_en: p.badge_en ?? undefined,
     tags: p.tags,
+    tags_en: p.tags_en,
     description: p.description ?? undefined,
+    description_en: p.description_en ?? undefined,
     option_groups: p.option_groups,
     image_key: p.image_key,
     available: p.available,
@@ -120,6 +132,7 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.tagline_en", brand.brand?.tagline_en);
   set("brand.intro", brand.brand?.intro);
   set("brand.intro_en", brand.brand?.intro_en);
+  set("brand.hero_image_key", brand.brand?.hero_image_key);
   if (Array.isArray(brand.team) && brand.team.length > 0) {
     out["brand.team"] = JSON.stringify(brand.team);
   }

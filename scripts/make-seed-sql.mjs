@@ -45,7 +45,7 @@ for (const [key, value] of Object.entries(settings)) {
 lines.push("");
 for (const p of products) {
   lines.push(
-    `INSERT INTO products (product_id, name, name_en, price_amount, category, series, badge, tags, description, option_groups, image_key, available, sort_order, updated_at) VALUES (` +
+    `INSERT INTO products (product_id, name, name_en, price_amount, category, series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order, updated_at) VALUES (` +
       [
         sqlStr(p.product_id),
         sqlStr(p.name),
@@ -56,6 +56,9 @@ for (const p of products) {
         sqlNull(p.badge),
         sqlStr(JSON.stringify(p.tags)),
         sqlNull(p.description),
+        sqlNull(p.description_en),
+        sqlStr(JSON.stringify(p.tags_en)),
+        sqlNull(p.badge_en),
         sqlStr(JSON.stringify(p.option_groups)),
         sqlNull(p.image_key),
         p.available,
@@ -65,6 +68,7 @@ for (const p of products) {
       `) ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, ` +
       `price_amount = excluded.price_amount, category = excluded.category, series = excluded.series, ` +
       `badge = excluded.badge, tags = excluded.tags, description = excluded.description, ` +
+      `description_en = excluded.description_en, tags_en = excluded.tags_en, badge_en = excluded.badge_en, ` +
       `option_groups = excluded.option_groups, image_key = excluded.image_key, ` +
       `available = excluded.available, sort_order = excluded.sort_order, updated_at = excluded.updated_at;`,
   );

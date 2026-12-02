@@ -23,6 +23,9 @@ function seedDb(): MemoryShopDb {
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
+    description_en: p.description_en,
+    tags_en: JSON.stringify(p.tags_en),
+    badge_en: p.badge_en,
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
@@ -114,20 +117,22 @@ test("m2: storefront renders brand + menu + per-drink constraints, sold-out grey
   const latte = rows.find((r) => r.product_id === "geisha-village-latte");
   assert.ok(latte);
   db.addProduct({ ...latte, available: 0 });
+  // Showcase / is read-only display: brand, drink names, prices, sold-out tag.
   const out = await call(db, req("GET", "/"));
   assert.equal(out.status, 200);
   assert.match(out.text, /第一深情咖啡厅/);
   assert.match(out.text, /浅烘瑰夏气泡冰美式/);
   assert.match(out.text, /¥18\.00/);
   assert.match(out.text, /售罄/);
-  // Dirty has no ice radio on the page.
-  assert.ok(!out.text.includes('name="opt-geisha-dirty-ice"'), "Dirty must not show an ice option");
-  assert.ok(out.text.includes('name="opt-geisha-dirty-temperature"'));
-  // Compact order page has the same menu without the brand story.
+  assert.ok(!out.text.includes('name="opt-'), "showcase has no option radios (read-only)");
+  // Per-drink option constraints live on /order now (the only ordering page).
   const orderPage = await call(db, req("GET", "/order"));
   assert.equal(orderPage.status, 200);
   assert.match(orderPage.text, /浅烘瑰夏气泡冰美式/);
   assert.ok(!orderPage.text.includes("菠萝 × 风筝"), "compact page omits the brand story");
+  // Dirty has no ice radio on the order page.
+  assert.ok(!orderPage.text.includes('name="opt-geisha-dirty-ice"'), "Dirty must not show an ice option");
+  assert.ok(orderPage.text.includes('name="opt-geisha-dirty-temperature"'));
 });
 
 test("m2: placing an order prices server-side and returns a lookup token", async () => {

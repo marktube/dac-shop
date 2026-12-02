@@ -30,6 +30,8 @@ export interface ShopConfig {
   /** Café-intro paragraphs (brand.intro / brand.intro_en, "\n\n"-separated). */
   intro: string;
   introEn: string;
+  /** Hero image key under /assets/* (brand.hero_image_key, M2.3); "" = no hero. */
+  heroImageKey: string;
   /** Public team list, in display order (brand.team, M2.2). */
   team: TeamMember[];
   /** Series id -> English series name (menu.series_en, M2.2). */
@@ -89,6 +91,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   taglineEn: "",
   intro: "",
   introEn: "",
+  heroImageKey: "",
   team: [],
   seriesNamesEn: {},
   address: "",
@@ -190,6 +193,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     taglineEn: pick("brand.tagline_en") ?? "",
     intro: pick("brand.intro") ?? "",
     introEn: pick("brand.intro_en") ?? "",
+    heroImageKey: pick("brand.hero_image_key") ?? "",
     team: parseTeam(pick("brand.team")),
     seriesNamesEn: parseStringMap(pick("menu.series_en")),
     address: pick("shop.address") ?? "",

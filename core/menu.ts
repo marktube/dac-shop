@@ -34,9 +34,15 @@ export interface MenuProduct {
   series?: string;
   /** Display badge, e.g. a "house special" tag (seed data only). */
   badge?: string;
+  /** English badge, shown on the ?lang=en storefront (M2.3). */
+  badge_en?: string;
   /** Flavour tags for display (seed data only). */
   tags?: string[];
+  /** English flavour tags (M2.3). */
+  tags_en?: string[];
   description?: string;
+  /** English description, shown on the ?lang=en storefront (M2.3). */
+  description_en?: string;
   option_groups?: MenuOptionGroup[];
   image_key?: string | null;
   available?: number;

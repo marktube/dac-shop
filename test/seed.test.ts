@@ -11,10 +11,11 @@ function freshDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   return db;
 }
 
-test("seed: migrations 0001+0002 build 16 tables with the M2 columns", () => {
+test("seed: migrations 0001+0002+0003 build 16 tables with the M2/M2.3 columns", () => {
   const db = freshDb();
   const tables = db
     .prepare(
@@ -24,7 +25,7 @@ test("seed: migrations 0001+0002 build 16 tables with the M2 columns", () => {
   assert.equal(tables.length, 16);
   const cols = (table: string): string[] =>
     (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
-  for (const col of ["name_en", "badge", "tags", "description"]) {
+  for (const col of ["name_en", "badge", "tags", "description", "description_en", "tags_en", "badge_en"]) {
     assert.ok(cols("products").includes(col), `products missing ${col}`);
   }
   assert.ok(cols("order_items").includes("note"), "order_items missing note");
@@ -116,12 +117,17 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
   assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
   // M2.2: intro + team seed as settings (team = 12 members, full names).
+  // M2.3: 陈业昕's 技术总监 removed (he keeps 实习咖啡师 only);
+  // 杨扬 added as 咖啡豆供应商 — the count stays 12.
   assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
   assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
+  assert.equal(settings["brand.hero_image_key"], "images/882902a0ed6b-brand_img_03.webp");
   const team = JSON.parse(settings["brand.team"] ?? "[]") as { name: string; role: string }[];
   assert.equal(team.length, 12);
   assert.equal(team.find((m) => m.role === "特聘拉花师")?.name, "赵若男");
   assert.equal(team.find((m) => m.role === "市场总监")?.name, "蒋婷");
+  assert.equal(team.find((m) => m.role === "咖啡豆供应商")?.name, "杨扬");
+  assert.ok(!team.some((m) => m.role === "技术总监"), "no CTO role on the public page");
   assert.ok(!team.some((m) => m.role.includes("师傅")), "no 师傅 suffix on the latte-artist title");
   // Nulls are skipped: no limits keys (Q8 undecided).
   assert.ok(!("limits.max_open_orders" in settings));
@@ -139,7 +145,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 24); // 13 (M1) + 11 bilingual/team keys (M2.2).
+  assert.equal(settingCount.n, 25); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };

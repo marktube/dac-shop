@@ -130,6 +130,7 @@ function makeLiveDb(): LiveDb {
   const raw = new DatabaseSync(":memory:");
   raw.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
+  raw.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
   return { raw, db: new D1ShopDb(new SqliteD1(raw)) };
 }

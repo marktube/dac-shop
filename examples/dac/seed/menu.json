@@ -100,7 +100,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Signature",
+          "tags_en": [
+            "Floral & fruity",
+            "Light sparkle",
+            "Crisp, sweet finish"
+          ],
+          "description_en": "Light-roast Geisha's bright floral-fruity notes, lifted by sparkling lightness and clarity."
         },
         {
           "available": 1,
@@ -148,7 +155,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Signature",
+          "tags_en": [
+            "Silky layers",
+            "Rich & full",
+            "Milk & coffee in harmony"
+          ],
+          "description_en": "Medium-roast Geisha brings a steadier sweetness and body, with clean, distinct layers in every sip."
         },
         {
           "available": 1,
@@ -220,7 +234,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Everyday favourite",
+          "tags_en": [
+            "Medium roast",
+            "Jasmine",
+            "Honeyed sweetness"
+          ],
+          "description_en": "A steady, reliable latte made with Geisha Village beans — gentle aroma, full sweetness."
         },
         {
           "available": 1,
@@ -293,7 +314,15 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Single-origin flavour",
+          "tags_en": [
+            "White florals",
+            "Citrus",
+            "Brown sugar",
+            "Green-tea finish"
+          ],
+          "description_en": "A delicate expression of the Banko Gotiti Geisha — white florals and citrus take the lead."
         }
       ],
       "sort": 1
@@ -367,7 +396,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Limited edition",
+          "tags_en": [
+            "Tea aroma in coffee",
+            "Tea-milk-coffee blend",
+            "Gentle, lingering sweetness"
+          ],
+          "description_en": "The signature of the tea-milk-coffee series — the elegance of tea leaves woven into silky milk coffee."
         }
       ],
       "sort": 2
@@ -447,7 +483,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Inspiration collab",
+          "tags_en": [
+            "A warming winter drink",
+            "Fine, velvety foam",
+            "Silky smooth"
+          ],
+          "description_en": "Keeps its inspiration recognizable, reimagined in the Deepest Affection Café's own language."
         },
         {
           "available": 1,
@@ -519,7 +562,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Collab limited",
+          "tags_en": [
+            "Clean aroma",
+            "Smooth, milky",
+            "Nutty cocoa finish"
+          ],
+          "description_en": "A cleaner, more international profile — a latte built for the specialty line."
         }
       ],
       "sort": 3
@@ -599,7 +649,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Fruity variable",
+          "tags_en": [
+            "Orange zest",
+            "Refreshing",
+            "Light"
+          ],
+          "description_en": "Orange makes the Americano brighter and more refreshing — a good first taste of the house."
         },
         {
           "available": 1,
@@ -665,7 +722,14 @@
               ],
               "name_en": "Sweetness"
             }
-          ]
+          ],
+          "badge_en": "Fruity variable",
+          "tags_en": [
+            "Banana sweetness",
+            "Milky",
+            "Soft & comforting"
+          ],
+          "description_en": "Banana softens the latte. Sweet but never loud — for when you need steady fuel."
         }
       ],
       "sort": 4

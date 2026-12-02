@@ -46,8 +46,11 @@ export interface DisplayProduct {
   category: string | null;
   series: string | null;
   badge: string | null;
+  badge_en: string | null;
   tags: string[];
+  tags_en: string[];
   description: string | null;
+  description_en: string | null;
   /** Storage key under /assets/* (null = no image; renders without one). */
   image_key: string | null;
   available: number;
@@ -74,8 +77,11 @@ export function displayProducts(rows: readonly ProductRow[]): DisplayProduct[] {
     category: r.category,
     series: r.series,
     badge: r.badge,
+    badge_en: r.badge_en,
     tags: safeJsonArray<string[]>(r.tags, []),
+    tags_en: safeJsonArray<string[]>(r.tags_en, []),
     description: r.description,
+    description_en: r.description_en,
     image_key: r.image_key ?? null,
     available: r.available,
     sort_order: r.sort_order,
@@ -176,16 +182,59 @@ const CSS = [
   ".team li{padding:7px 0;border-bottom:1px dashed #eee;font-size:15px}",
   ".team li:last-child{border-bottom:0}",
   ".team .role{color:#888;font-size:14px}",
+  // ---- Single-screen showcase (M2.3, SEM-style /) ----
+  "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
+  ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:#faf7f2}",
+  ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;color:#fff;background:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,0));text-shadow:0 1px 6px rgba(0,0,0,.45)}",
+  ".showcase-header.solid{background:#faf7f2;color:#222;box-shadow:0 1px 0 rgba(0,0,0,.08);text-shadow:none}",
+  ".showcase-brand{line-height:1.25;text-decoration:none;color:inherit;flex:none}",
+  ".showcase-brand .name{font-size:18px;font-weight:800;display:block}",
+  ".showcase-brand .name-en{font-size:11px;opacity:.85;display:block}",
+  ".showcase-nav{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-content:flex-end}",
+  ".showcase-nav button,.showcase-nav a.nav-link{background:none;border:0;color:inherit;font:inherit;font-size:15px;padding:8px 9px;cursor:pointer;border-radius:8px;text-decoration:none;white-space:nowrap}",
+  ".showcase-nav button.active{font-weight:800;text-decoration:underline;text-underline-offset:4px}",
+  ".showcase-nav a.order-cta{background:#8a5a2b;color:#fff;border-radius:16px;padding:8px 14px;font-weight:700;text-shadow:none}",
+  ".showcase-nav a.lang{border:1px solid currentColor;border-radius:14px;padding:4px 10px;font-size:13px}",
+  ".showcase-view{position:absolute;inset:0}",
+  ".showcase-view[hidden]{display:none}",
+  ".hero-media{position:absolute;inset:0}",
+  ".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}",
+  ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,#e8d5b5,#c89b6a 55%,#8a5a2b)}",
+  ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 42%,rgba(0,0,0,.66) 100%)}",
+  ".hero-copy{position:absolute;left:0;right:0;bottom:0;max-height:80%;overflow-y:auto;padding:16px 20px 26px;color:#fff}",
+  ".hero-copy .eyebrow{font-size:13px;letter-spacing:2px;opacity:.85;margin:0 0 8px}",
+  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;text-shadow:0 2px 10px rgba(0,0,0,.5)}",
+  ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9}",
+  ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96}",
+  ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96}",
+  ".hero-copy .meta{font-size:13px;opacity:.92;margin:10px 0}",
+  ".hero-cta{display:inline-block;background:#8a5a2b;color:#fff;padding:11px 22px;border-radius:22px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
+  ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
+  ".view-panel .inner{max-width:640px;margin:0 auto}",
+  ".view-panel h2{margin:0 0 12px;font-size:20px}",
+  ".menu-row{display:flex;gap:12px;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:12px;margin:10px 0}",
+  ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:none}",
+  ".menu-row h3{margin:0 0 2px;font-size:16px}",
+  ".menu-row .sub{color:#999;font-size:12px}",
+  ".menu-row .desc{color:#666;font-size:13px;line-height:1.5;margin:4px 0}",
+  "@media (max-width:560px){.showcase-header{padding:8px 10px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 6px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}}",
 ].join("\n");
 
-export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh"): string {
+export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
   return (
     "<!DOCTYPE html>\n" +
     `<html lang="${lang === "en" ? "en" : "zh-CN"}">\n<head>\n<meta charset="utf-8">\n` +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
     `<meta name="referrer" content="no-referrer">\n<title>${esc(title)} - ${esc(lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName)}</title>\n` +
-    `<style>${CSS}</style>\n${extraHead}</head>\n<body>\n${body}\n${extraBody}</body>\n</html>`
+    `<style>${CSS}</style>\n${extraHead}</head>\n<body${bodyClass ? ` class="${esc(bodyClass)}"` : ""}>\n${body}\n${extraBody}</body>\n</html>`
   );
+}
+
+/** Showcase view ids (M2.3): intro = hero, team, menu. Anything else is intro. */
+export type ShowcaseView = "intro" | "team" | "menu";
+
+export function parseShowcaseView(raw: string | null | undefined): ShowcaseView {
+  return raw === "team" ? "team" : raw === "menu" ? "menu" : "intro";
 }
 
 function heroHtml(config: ShopConfig, lang: Lang): string {
@@ -208,28 +257,6 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
   return parts.join("\n");
 }
 
-/** Café-intro section (M2.2, full page only): brand story + address/hours/contact. */
-function introHtml(config: ShopConfig, lang: Lang): string {
-  const t = ui(lang);
-  const intro = lang === "en" && config.introEn ? config.introEn : config.intro;
-  const contact = lang === "en" && config.contactEn ? config.contactEn : config.contact;
-  const paras = intro
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p !== "")
-    .map((p) => `<p>${esc(p)}</p>`)
-    .join("");
-  const meta: string[] = [];
-  if (config.address) meta.push(esc(config.address));
-  if (config.openingHours) meta.push(`${esc(t.openingHoursLabel)}${lang === "en" ? ": " : "："}${esc(config.openingHours)}`);
-  if (contact) meta.push(esc(contact));
-  return (
-    `<section class="card intro"><h2>${esc(t.introHeading)}</h2>${paras}` +
-    (meta.length > 0 ? `<p class="meta">${meta.join(" · ")}</p>` : "") +
-    `</section>`
-  );
-}
-
 /** Team section (M2.2, full page only): names as given, roles translated. */
 function teamHtml(config: ShopConfig, lang: Lang): string {
   const t = ui(lang);
@@ -243,11 +270,167 @@ function teamHtml(config: ShopConfig, lang: Lang): string {
   return `<section class="card team"><h2>${esc(t.teamHeading)}</h2><ul>${items}</ul></section>`;
 }
 
+/** Compact read-only menu rows for the showcase menu view (M2.3):
+ *  name, image, price, description — no options, no qty, no ordering. */
+function menuDisplayHtml(config: ShopConfig, products: readonly DisplayProduct[], lang: Lang): string {
+  const t = ui(lang);
+  const groups = groupBySeries(products);
+  return groups
+    .map((g) => {
+      const first = g.products[0];
+      const seriesName =
+        lang === "en" && first && config.seriesNamesEn[first.category ?? ""]
+          ? (config.seriesNamesEn[first.category ?? ""] as string)
+          : g.series || t.menuFallback;
+      const rows = g.products
+        .map((p) => {
+          const soldOut = p.available === 0;
+          const displayName = lang === "en" && p.name_en ? p.name_en : p.name;
+          const secondaryName = lang === "en" && p.name_en ? p.name : p.name_en;
+          // M2.3: English badge/tags/description on ?lang=en, Chinese fallback.
+          const badge = lang === "en" ? (p.badge_en ?? p.badge) : p.badge;
+          const tags = lang === "en" && p.tags_en.length > 0 ? p.tags_en : p.tags;
+          const description = lang === "en" ? (p.description_en ?? p.description) : p.description;
+          return (
+            `<article class="menu-row${soldOut ? " soldout" : ""}">` +
+            (p.image_key
+              ? `<img src="/assets/${esc(p.image_key)}" alt="${esc(displayName)}" loading="lazy">`
+              : "") +
+            `<div><h3>${esc(displayName)}${badge ? `<span class="badge">${esc(badge)}</span>` : ""}</h3>` +
+            (secondaryName ? `<div class="sub">${esc(secondaryName)}</div>` : "") +
+            (tags.length > 0 ? `<div class="sub">${tags.map(esc).join(" · ")}</div>` : "") +
+            (description ? `<div class="desc">${esc(description)}</div>` : "") +
+            `<div><span class="price">${esc(formatAmount(p.price_amount, config.currencyUnit, config.minorUnit))}</span>` +
+            (soldOut ? `<span class="soldout-tag">${esc(t.soldOutTag)}</span>` : "") +
+            `</div></div></article>`
+          );
+        })
+        .join("");
+      return `<h2 class="series">${esc(seriesName)}</h2>${rows}`;
+    })
+    .join("");
+}
+
+/** View-switch script for the showcase (M2.3): click a nav button and
+ *  the stage swaps views in place — no scroll, no reload. The hero +
+ *  intro view is the server-rendered default, so with JS off the page
+ *  still shows it (team/menu stay hidden). The language toggle href is
+ *  kept in sync with the active view. */
+function showcaseScriptHtml(): string {
+  const js = [
+    "(function(){",
+    "var header=document.querySelector('.showcase-header');",
+    "var buttons=document.querySelectorAll('[data-view-btn]');",
+    "var views=document.querySelectorAll('.showcase-view');",
+    "var langToggle=document.getElementById('lang-toggle');",
+    "var langBase=langToggle?langToggle.getAttribute('data-lang-base'):'';",
+    "function show(view){",
+    "  views.forEach(function(v){v.hidden=(v.id!=='view-'+view);});",
+    "  buttons.forEach(function(b){",
+    "    var on=b.getAttribute('data-view-btn')===view;",
+    "    b.classList.toggle('active',on);",
+    "    b.setAttribute('aria-pressed',on?'true':'false');",
+    "  });",
+    "  if(header){header.classList.toggle('solid',view!=='intro');}",
+    "  if(langToggle&&langBase){langToggle.setAttribute('href',langBase+(view==='intro'?'':'&view='+view));}",
+    "}",
+    "buttons.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-view-btn'));});});",
+    "})();",
+  ].join("\n");
+  return `<script>${js}</script>`;
+}
+
+/** Single-screen showcase (`/`, M2.3, SEM-style): a full-bleed hero with
+ *  the café intro overlaid, a top bar with the logo + shop names on the
+ *  left and view tabs on the right. Clicking a tab swaps the stage
+ *  between intro / team / menu — no page scroll. Ordering lives only on
+ *  /order; this page has no cart, no checkout form and no order JS. */
+export function renderShowcasePage(
+  config: ShopConfig,
+  products: readonly DisplayProduct[],
+  opts: { lang?: Lang; view?: ShowcaseView },
+): string {
+  const lang: Lang = opts.lang ?? "zh";
+  const view: ShowcaseView = opts.view ?? "intro";
+  const t = ui(lang);
+  const brandName = lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName;
+  const otherName = lang === "en" ? config.brandName : config.brandNameEn;
+  const tagline = lang === "en" && config.taglineEn ? config.taglineEn : config.tagline;
+  const slogan = lang === "en" && config.sloganEn ? config.sloganEn : config.slogan;
+  const story = lang === "en" && config.storyEn ? config.storyEn : config.story;
+  const intro = lang === "en" && config.introEn ? config.introEn : config.intro;
+  const contact = lang === "en" && config.contactEn ? config.contactEn : config.contact;
+  const orderHref = `/order${lang === "en" ? "?lang=en" : ""}`;
+  const langBase = toggleHref("/", lang);
+  const langHref = langBase + (view === "intro" ? "" : `&view=${view}`);
+  const navBtn = (v: ShowcaseView, label: string): string =>
+    `<button type="button" data-view-btn="${v}" aria-pressed="${v === view ? "true" : "false"}"${v === view ? ' class="active"' : ""}>${esc(label)}</button>`;
+  const introParas = intro
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "")
+    .map((p) => `<p class="intro-p">${esc(p)}</p>`)
+    .join("");
+  const meta: string[] = [];
+  if (config.address) meta.push(esc(config.address));
+  if (config.openingHours) meta.push(`${esc(t.openingHoursLabel)}${lang === "en" ? ": " : "："}${esc(config.openingHours)}`);
+  if (contact) meta.push(esc(contact));
+  const header =
+    `<header class="showcase-header${view === "intro" ? "" : " solid"}">` +
+    `<a class="showcase-brand" href="/"><span class="name">${esc(brandName)}</span>` +
+    (otherName ? `<span class="name-en">${esc(otherName)}</span>` : "") +
+    `</a><nav class="showcase-nav" aria-label="showcase">` +
+    navBtn("intro", t.navHome) +
+    navBtn("team", t.navTeam) +
+    navBtn("menu", t.navMenu) +
+    `<a class="nav-link order-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
+    `<a class="nav-link lang" id="lang-toggle" data-lang-base="${esc(langBase)}" href="${esc(langHref)}">${esc(t.toggleLabel)}</a>` +
+    `</nav></header>`;
+  const introView =
+    `<section class="showcase-view" id="view-intro"${view === "intro" ? "" : " hidden"}>` +
+    `<div class="hero-media">` +
+    (config.heroImageKey
+      ? `<img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
+      : `<div class="hero-fallback"></div>`) +
+    `</div><div class="hero-scrim"></div>` +
+    `<div class="hero-copy">` +
+    `<p class="eyebrow">${esc(t.introHeading)}</p>` +
+    (tagline ? `<h1>${esc(tagline)}</h1>` : "") +
+    (slogan ? `<p class="slogan">${esc(slogan)}</p>` : "") +
+    (story ? `<p class="story">${esc(story)}</p>` : "") +
+    introParas +
+    (meta.length > 0 ? `<p class="meta">${meta.join(" · ")}</p>` : "") +
+    `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
+    `</div></section>`;
+  const teamView =
+    `<section class="showcase-view" id="view-team"${view === "team" ? "" : " hidden"}>` +
+    `<div class="view-panel"><div class="inner">` +
+    (config.team.length > 0 ? teamHtml(config, lang) : "") +
+    `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
+    `</div></div></section>`;
+  const menuView =
+    `<section class="showcase-view" id="view-menu"${view === "menu" ? "" : " hidden"}>` +
+    `<div class="view-panel"><div class="inner"><h2>${esc(t.navMenu)}</h2>` +
+    (products.length === 0
+      ? `<p class="center muted">${esc(t.menuPreparing)}</p>`
+      : menuDisplayHtml(config, products, lang)) +
+    `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
+    `</div></div></section>`;
+  const body =
+    `<div class="showcase">${header}${introView}${teamView}${menuView}</div>` +
+    showcaseScriptHtml();
+  return pageShell(config, brandName, body, "", "", lang, "showcase");
+}
+
 function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): string {
   const t = ui(lang);
   const soldOut = p.available === 0;
   const displayName = lang === "en" && p.name_en ? p.name_en : p.name;
   const secondaryName = lang === "en" && p.name_en ? p.name : p.name_en;
+  // M2.3: English badge/tags/description on ?lang=en, Chinese fallback.
+  const badge = lang === "en" ? (p.badge_en ?? p.badge) : p.badge;
+  const tags = lang === "en" && p.tags_en.length > 0 ? p.tags_en : p.tags;
+  const description = lang === "en" ? (p.description_en ?? p.description) : p.description;
   const groups = p.option_groups
     .map((g) => {
       const groupName = lang === "en" && g.name_en ? g.name_en : g.name;
@@ -265,10 +448,10 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
     (p.image_key
       ? `<img class="product-img" src="/assets/${esc(p.image_key)}" alt="${esc(displayName)}" loading="lazy">`
       : "") +
-    `<h3>${esc(displayName)}${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ""}</h3>` +
+    `<h3>${esc(displayName)}${badge ? `<span class="badge">${esc(badge)}</span>` : ""}</h3>` +
     (secondaryName ? `<div class="tags">${esc(secondaryName)}</div>` : "") +
-    (p.tags.length > 0 ? `<div class="tags">${p.tags.map(esc).join(" · ")}</div>` : "") +
-    (p.description ? `<div class="tags">${esc(p.description)}</div>` : "") +
+    (tags.length > 0 ? `<div class="tags">${tags.map(esc).join(" · ")}</div>` : "") +
+    (description ? `<div class="tags">${esc(description)}</div>` : "") +
     `<div><span class="price">${esc(formatAmount(p.price_amount, config.currencyUnit, config.minorUnit))}</span>` +
     (soldOut ? `<span class="soldout-tag">${esc(t.soldOutTag)}</span>` : "") +
     `</div>${groups}` +
@@ -395,18 +578,17 @@ function orderScriptHtml(lang: Lang): string {
   return `<script>${js}</script>`;
 }
 
-/** Storefront (`/`) or compact order page (`/order`): menu + cart + checkout.
- *  `lang` selects the rendered language (M2.2, ?lang=en). The full page
- *  (`/`, hero) adds the café-intro and team sections above the menu;
- *  the compact page (`/order`) is menu + checkout only. */
+/** Compact order page (`/order`, M2.3): menu + cart + checkout only.
+ *  `lang` selects the rendered language (M2.2, ?lang=en). The
+ *  storefront intro/team live on the showcase page (`/`) now; this page
+ *  is the only place ordering happens. */
 export function renderOrderPage(
   config: ShopConfig,
   products: readonly DisplayProduct[],
-  opts: { hero: boolean; lang?: Lang },
+  opts: { lang?: Lang },
 ): string {
   const lang: Lang = opts.lang ?? "zh";
   const t = ui(lang);
-  const path = opts.hero ? "/" : "/order";
   const groups = groupBySeries(products);
   const menuJson = JSON.stringify(
     Object.fromEntries(
@@ -438,12 +620,9 @@ export function renderOrderPage(
     .join("");
   const brandName = lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName;
   const body =
-    `<a class="lang-toggle" href="${esc(toggleHref(path, lang))}">${esc(t.toggleLabel)}</a>` +
-    (opts.hero
-      ? heroHtml(config, lang)
-      : `<header class="hero"><h1>${esc(brandName)}</h1></header>`) +
+    `<a class="lang-toggle" href="${esc(toggleHref("/order", lang))}">${esc(t.toggleLabel)}</a>` +
+    `<header class="hero"><h1>${esc(brandName)}</h1></header>` +
     "<main>" +
-    (opts.hero ? introHtml(config, lang) + (config.team.length > 0 ? teamHtml(config, lang) : "") : "") +
     (products.length === 0
       ? `<p class="center muted">${esc(t.menuPreparing)}</p>`
       : sections) +
@@ -460,8 +639,7 @@ export function renderOrderPage(
     `<button type="submit" form="checkout-form" class="checkout-btn" id="checkout-btn" disabled>${esc(t.submitOrder)}</button></div>` +
     `<script type="application/json" id="menu-data">${menuJson}</script>` +
     orderScriptHtml(lang);
-  const title = opts.hero ? brandName : t.orderTitle;
-  return pageShell(config, title, body, "", "", lang);
+  return pageShell(config, t.orderTitle, body, "", "", lang);
 }
 
 export function renderLookupPage(
@@ -501,7 +679,7 @@ export function renderLookupPage(
     `<p class="total" style="font-weight:700">合计 ${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</p>` +
     (order.note ? `<p class="kv">整单备注：${esc(order.note)}</p>` : "") +
     `<p class="kv">到店付（取餐时柜台结算）</p>` +
-    `<p class="center"><a href="/">再来一单</a></p>` +
+    `<p class="center"><a href="/order">再来一单</a></p>` +
     `</section></main>`;
   return pageShell(config, `取餐号 ${order.pickup_no}`, body, refresh);
 }
