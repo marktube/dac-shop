@@ -137,6 +137,11 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.intro", brand.brand?.intro);
   set("brand.intro_en", brand.brand?.intro_en);
   set("brand.hero_image_key", brand.brand?.hero_image_key);
+  set("brand.magic_title", brand.brand?.magic_title);
+  set("brand.magic_text", brand.brand?.magic_text);
+  set("brand.magic_title_en", brand.brand?.magic_title_en);
+  set("brand.magic_text_en", brand.brand?.magic_text_en);
+  set("brand.magic_image_key", brand.brand?.magic_image_key);
   if (Array.isArray(brand.team) && brand.team.length > 0) {
     out["brand.team"] = JSON.stringify(brand.team);
   }

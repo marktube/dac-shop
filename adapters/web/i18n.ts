@@ -52,6 +52,8 @@ export interface UiStrings {
   navHome: string;
   navTeam: string;
   navMenu: string;
+  /** Showcase nav for the "萃取魔法" view (M2.7), right of 团队介绍. */
+  navMagic: string;
   /** CTA to the order page (M2.3, / has no ordering of its own). */
   orderNow: string;
   decreaseAria: string;
@@ -99,6 +101,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navHome: "首页",
     navTeam: "团队介绍",
     navMenu: "菜单",
+    navMagic: "萃取魔法",
     orderNow: "去点单",
     decreaseAria: "减一杯",
     increaseAria: "加一杯",
@@ -141,6 +144,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navHome: "Home",
     navTeam: "Our Team",
     navMenu: "Menu",
+    navMagic: "Extraction Magic",
     orderNow: "Order now",
     decreaseAria: "One fewer cup",
     increaseAria: "One more cup",

@@ -222,6 +222,8 @@ const CSS = [
   ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
   ".view-panel .inner{max-width:640px;margin:0 auto}",
   ".view-panel h2{margin:0 0 12px;font-size:20px}",
+  ".magic img{width:100%;border-radius:12px;display:block;margin:0 0 14px}",
+  ".magic p{font-size:15px;line-height:1.7;color:#444;margin:8px 0}",
   ".menu-row{display:flex;gap:12px;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:12px;margin:10px 0}",
   ".menu-row>div{min-width:0}",
   ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:none}",
@@ -252,11 +254,12 @@ export function pageShell(config: ShopConfig, title: string, body: string, extra
   );
 }
 
-/** Showcase view ids (M2.3): intro = hero, team, menu. Anything else is intro. */
-export type ShowcaseView = "intro" | "team" | "menu";
+/** Showcase view ids (M2.3): intro = hero, team, menu. M2.7 adds magic
+ *  ("萃取魔法", Flair Go photo + intro). Anything else is intro. */
+export type ShowcaseView = "intro" | "team" | "magic" | "menu";
 
 export function parseShowcaseView(raw: string | null | undefined): ShowcaseView {
-  return raw === "team" ? "team" : raw === "menu" ? "menu" : "intro";
+  return raw === "team" ? "team" : raw === "magic" ? "magic" : raw === "menu" ? "menu" : "intro";
 }
 
 function heroHtml(config: ShopConfig, lang: Lang): string {
@@ -346,6 +349,26 @@ function menuDisplayHtml(config: ShopConfig, products: readonly DisplayProduct[]
     .join("");
 }
 
+/** "萃取魔法" view (M2.7): the owner's Flair Go photo + introduction,
+ *  both config-driven (brand.magic_* settings). Same view-panel + order
+ *  CTA shape as the team/menu views; hidden unless ?view=magic. The
+ *  heading falls back to the nav label when no magic title is set. */
+function magicHtml(config: ShopConfig, lang: Lang): string {
+  const t = ui(lang);
+  const title = lang === "en" && config.magicTitleEn ? config.magicTitleEn : config.magicTitle;
+  const text = lang === "en" && config.magicTextEn ? config.magicTextEn : config.magicText;
+  const heading = title || t.navMagic;
+  const parts: string[] = [`<section class="card magic"><h2>${esc(heading)}</h2>`];
+  if (config.magicImageKey) {
+    parts.push(
+      `<img src="/assets/${esc(config.magicImageKey)}" alt="${esc(heading)}" loading="lazy">`,
+    );
+  }
+  if (text) parts.push(`<p>${esc(text)}</p>`);
+  parts.push("</section>");
+  return parts.join("");
+}
+
 /** View-switch script for the showcase (M2.3): click a nav button and
  *  the stage swaps views in place — no scroll, no reload. The hero +
  *  intro view is the server-rendered default, so with JS off the page
@@ -378,7 +401,7 @@ function showcaseScriptHtml(): string {
 /** Single-screen showcase (`/`, M2.3, SEM-style): a full-bleed hero with
  *  the café intro overlaid, a top bar with the logo + shop names on the
  *  left and view tabs on the right. Clicking a tab swaps the stage
- *  between intro / team / menu — no page scroll. Ordering lives only on
+ *  between intro / team / magic / menu — no page scroll. Ordering lives only on
  *  /order; this page has no cart, no checkout form and no order JS. */
 export function renderShowcasePage(
   config: ShopConfig,
@@ -417,6 +440,7 @@ export function renderShowcasePage(
     `</a><nav class="showcase-nav" aria-label="showcase">` +
     navBtn("intro", t.navHome) +
     navBtn("team", t.navTeam) +
+    navBtn("magic", t.navMagic) +
     navBtn("menu", t.navMenu) +
     `<a class="nav-link order-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
     `<a class="nav-link lang" id="lang-toggle" data-lang-base="${esc(langBase)}" href="${esc(langHref)}">${esc(t.toggleLabel)}</a>` +
@@ -451,8 +475,14 @@ export function renderShowcasePage(
       : menuDisplayHtml(config, products, lang)) +
     `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
     `</div></div></section>`;
+  const magicView =
+    `<section class="showcase-view" id="view-magic"${view === "magic" ? "" : " hidden"}>` +
+    `<div class="view-panel"><div class="inner">` +
+    magicHtml(config, lang) +
+    `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
+    `</div></div></section>`;
   const body =
-    `<div class="showcase">${header}${introView}${teamView}${menuView}</div>` +
+    `<div class="showcase">${header}${introView}${teamView}${magicView}${menuView}</div>` +
     showcaseScriptHtml();
   return pageShell(config, brandName, body, "", "", lang, "showcase");
 }

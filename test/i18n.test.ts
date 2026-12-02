@@ -165,6 +165,37 @@ test("showcase: ?view=team and ?view=menu open that view initially", async () =>
   assert.ok(!bogus.text.includes('id="view-intro" hidden'), "unknown view falls back to intro");
 });
 
+test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async () => {
+  const db = seedDb();
+  const out = await get(db, "/");
+  assert.equal(out.status, 200);
+  // Nav order: 首页 / 团队介绍 / 萃取魔法 / 菜单.
+  const navOrder = [...out.text.matchAll(/data-view-btn="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(navOrder, ["intro", "team", "magic", "menu"]);
+
+  const magic = await get(db, "/?view=magic");
+  assert.equal(magic.status, 200);
+  assert.ok(magic.text.includes('id="view-magic"'), "magic view present");
+  assert.ok(!magic.text.includes('id="view-magic" hidden'), "magic view visible");
+  assert.ok(magic.text.includes('id="view-intro" hidden'), "intro view hidden");
+  assert.ok(
+    magic.text.includes('src="/assets/images/8db21afd73fd-flair-go.jpg"'),
+    "Flair Go photo from R2",
+  );
+  assert.ok(magic.text.includes("萃取魔法"), "magic title");
+  assert.ok(magic.text.includes("Flair Go 手动意式咖啡机"), "magic intro");
+  assert.ok(magic.text.includes('href="/?lang=en&amp;view=magic"'), "toggle preserves the magic view");
+
+  const en = await get(db, "/?view=magic&lang=en");
+  assert.equal(en.status, 200);
+  assert.ok(en.text.includes("Extraction Magic"), "en magic title");
+  assert.ok(en.text.includes("Flair Go manual espresso maker"), "en magic intro");
+  assert.ok(
+    en.text.includes('src="/assets/images/8db21afd73fd-flair-go.jpg"'),
+    "same photo in English",
+  );
+});
+
 test("showcase: /order is still the full ordering page in both languages", async () => {
   const db = seedDb();
   const zh = await get(db, "/order");

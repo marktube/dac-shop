@@ -35,6 +35,12 @@ export interface ShopConfig {
   introEn: string;
   /** Hero image key under /assets/* (brand.hero_image_key, M2.3); "" = no hero. */
   heroImageKey: string;
+  /** "萃取魔法" view title/text/image (brand.magic_* keys, M2.7); "" = unset. */
+  magicTitle: string;
+  magicText: string;
+  magicTitleEn: string;
+  magicTextEn: string;
+  magicImageKey: string;
   /** Public team list, in display order (brand.team, M2.2). */
   team: TeamMember[];
   /** Series id -> English series name (menu.series_en, M2.2). */
@@ -95,6 +101,11 @@ export const DEFAULT_CONFIG: ShopConfig = {
   intro: "",
   introEn: "",
   heroImageKey: "",
+  magicTitle: "",
+  magicText: "",
+  magicTitleEn: "",
+  magicTextEn: "",
+  magicImageKey: "",
   team: [],
   seriesNamesEn: {},
   address: "",
@@ -213,6 +224,11 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     intro: pick("brand.intro") ?? "",
     introEn: pick("brand.intro_en") ?? "",
     heroImageKey: pick("brand.hero_image_key") ?? "",
+    magicTitle: pick("brand.magic_title") ?? "",
+    magicText: pick("brand.magic_text") ?? "",
+    magicTitleEn: pick("brand.magic_title_en") ?? "",
+    magicTextEn: pick("brand.magic_text_en") ?? "",
+    magicImageKey: pick("brand.magic_image_key") ?? "",
     team: parseTeam(pick("brand.team")),
     seriesNamesEn: parseStringMap(pick("menu.series_en")),
     address: pick("shop.address") ?? "",

@@ -124,6 +124,12 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
   assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
   assert.equal(settings["brand.hero_image_key"], "images/882902a0ed6b-brand_img_03.webp");
+  // M2.7: "萃取魔法" content keys (Flair Go photo + intro, draft text).
+  assert.equal(settings["brand.magic_title"], "萃取魔法");
+  assert.equal(settings["brand.magic_title_en"], "Extraction Magic");
+  assert.ok(settings["brand.magic_text"]?.includes("Flair Go 手动意式咖啡机"));
+  assert.ok(settings["brand.magic_text_en"]?.includes("Flair Go manual espresso maker"));
+  assert.equal(settings["brand.magic_image_key"], "images/8db21afd73fd-flair-go.jpg");
   const team = JSON.parse(settings["brand.team"] ?? "[]") as {
     name: string;
     roles: string[];
@@ -158,6 +164,10 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   const muse = team.find((m) => m.name === "Muse");
   assert.deepEqual(muse?.roles, ["董秘", "开发者"]);
   assert.deepEqual(muse?.roles_en, ["Board Secretary", "Developer"]);
+  // M2.7: 钱晨 gains 市场部经理 + 开发者 (distinct from 蒋婷's 市场总监）.
+  const qc = team.find((m) => m.name === "钱晨");
+  assert.deepEqual(qc?.roles, ["产品经理兼HR", "市场部经理", "开发者"]);
+  assert.deepEqual(qc?.roles_en, ["Product Manager & HR", "Marketing Manager", "Developer"]);
   // M2.4: the 初号机 alias is gone from the seed team entirely.
   assert.ok(!team.some((m) => "note" in m), "no alias note in the seed team");
   // Nulls are skipped: no limits keys (Q8 undecided).
@@ -176,7 +186,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 25); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3).
+  assert.equal(settingCount.n, 30); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3) + 5 magic keys (M2.7).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };
