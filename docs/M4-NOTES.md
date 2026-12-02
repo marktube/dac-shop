@@ -238,3 +238,13 @@ Next: Chao re-sends "菜单" for the real end-to-end test (real AppID).
 just because `nodejs_compat` is set — verify live. The harness must
 model the real runtime; a Node-only test suite cannot catch
 unimplemented runtime APIs.
+
+## 2026-12-02 19:53 — REAL END-TO-END PASSED (M5 fully done)
+
+Chao sent "菜单" to the Official Account and received the reply:
+"菜单和点单都在这里：https://dac.liuyc.uk/order".
+D1 confirms the full pipeline: `wx_messages` = 1 row
+(msg_id 25715575831701087, text "菜单"); `answers` / `ai_tasks` = 0
+(correct — a short command is answered synchronously, no long-answer
+row or AI task). The Worker is now the live Official Account backend;
+the board wxbot (127.0.0.1:8787) remains as the rollback target only.
