@@ -166,12 +166,12 @@ const CSS = [
   ".muted{color:#888;font-size:13px}",
 ].join("\n");
 
-export function pageShell(config: ShopConfig, title: string, body: string, extraHead = ""): string {
+export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = ""): string {
   return (
     "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n" +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
     `<meta name="referrer" content="no-referrer">\n<title>${esc(title)} - ${esc(config.brandName)}</title>\n` +
-    `<style>${CSS}</style>\n${extraHead}</head>\n<body>\n${body}\n</body>\n</html>`
+    `<style>${CSS}</style>\n${extraHead}</head>\n<body>\n${body}\n${extraBody}</body>\n</html>`
   );
 }
 

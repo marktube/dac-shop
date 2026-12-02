@@ -66,11 +66,21 @@ function navHtml(ctx: AdminPageContext, active: string): string {
 }
 
 function adminShell(ctx: AdminPageContext, title: string, active: string, body: string, extra = ""): string {
+  // M2.1.2: inline scripts MUST run after <body> exists. They used to be
+  // injected into <head> via pageShell's extraHead, so every top-level
+  // getElementById('…') returned null and the whole script died before
+  // registering its handlers — settings save silently did nothing (the
+  // form fell back to a native GET reload) and every button on the order
+  // detail page (confirm pay / start making / cancel) was dead. Only
+  // delegated document listeners (menu page) and the customer checkout
+  // script (already appended at the end of <body>) survived. Scripts
+  // now go in as extraBody, after the markup they touch.
   return pageShell(
     ctx.config,
     title,
     navHtml(ctx, active) + `<main>${body}</main>`,
-    `<style>${ADMIN_CSS}</style>\n<meta name="csrf-token" content="${esc(ctx.csrfToken)}">\n${extra}`,
+    `<style>${ADMIN_CSS}</style>\n<meta name="csrf-token" content="${esc(ctx.csrfToken)}">`,
+    extra,
   );
 }
 
