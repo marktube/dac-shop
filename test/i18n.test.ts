@@ -78,7 +78,7 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes("9:00-17:00"), "opening hours");
   assert.ok(out.text.includes("微信公众号：第一深情咖啡厅"), "contact is the Official Account");
   assert.ok(!out.text.includes("13800000000"), "no personal phone number on the page");
-  // Team: 12 members, both corrections applied (no CTO; 杨扬 is the bean supplier).
+  // Team: 11 members, both corrections applied (no CTO; 杨扬 is the bean supplier).
   for (const name of TEAM_NAMES) {
     assert.ok(out.text.includes(name), `team missing ${name}`);
   }
@@ -88,8 +88,11 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes("咖啡豆供应商"), "bean supplier role");
   assert.ok(!out.text.includes("技术总监"), "no CTO role on the public page");
   assert.ok(!out.text.includes("Chief Technology Officer"), "no CTO role in English either");
-  // 刘彦超 (chairman + barista) holds two roles; 陈业昕 only one now (intern).
-  assert.ok((out.text.match(/刘彦超/g) ?? []).length >= 2, "刘彦超 appears twice");
+  // M2.5: 刘彦超's two entries merged into one (chairman + barista +
+  // developer); 陈业昕 only one now (intern).
+  assert.equal((out.text.match(/刘彦超/g) ?? []).length, 1, "刘彦超 appears exactly once");
+  assert.ok(out.text.includes("董事长 · 咖啡师 · 开发者"), "刘彦超 carries all three roles");
+  assert.ok(out.text.includes("董秘 · 开发者"), "Muse carries board secretary + developer");
   assert.equal((out.text.match(/陈业昕/g) ?? []).length, 1, "陈业昕 appears once (intern only)");
   assert.ok(!out.text.includes("初号机"), "no 初号机 alias on the team page (M2.4)");
   // Menu view is present (read-only display): names, prices, descriptions.
@@ -380,12 +383,26 @@ test("team: no 初号机 alias; name and role are separate blocks (M2.4)", async
   assert.equal(out.status, 200);
   assert.ok(!out.text.includes("初号机"), "no 初号机 alias anywhere");
   assert.ok(!out.text.includes("刘彦超（"), "no parenthetical alias on the chairman");
-  // Name and role are stacked blocks, not "name — role" inline.
+  // Name and roles are stacked blocks, not "name — role" inline.
   assert.ok(out.text.includes("<strong>刘彦超</strong>"), "chairman name in its own block");
-  assert.ok(out.text.includes('<span class="role">董事长</span>'), "role in its own block");
+  assert.ok(
+    out.text.includes('<span class="role">董事长 · 咖啡师 · 开发者</span>'),
+    "all three roles in the role block (M2.5)",
+  );
+  assert.ok(
+    out.text.includes('<span class="role">董秘 · 开发者</span>'),
+    "Muse roles in the role block (M2.5)",
+  );
   const en = await get(db, "/?view=team&lang=en");
   assert.equal(en.status, 200);
-  assert.ok(en.text.includes('<span class="role">Chairman</span>'), "English role in its own block");
+  assert.ok(
+    en.text.includes('<span class="role">Chairman · Barista · Developer</span>'),
+    "English roles in the role block (M2.5)",
+  );
+  assert.ok(
+    en.text.includes('<span class="role">Board Secretary · Developer</span>'),
+    "Muse English roles in the role block (M2.5)",
+  );
   assert.ok(!en.text.includes("初号机"), "no alias on the English team page either");
 });
 

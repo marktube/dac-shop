@@ -116,19 +116,37 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["shop.opening_hours"], "9:00-17:00");
   assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
   assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
-  // M2.2: intro + team seed as settings (team = 12 members, full names).
+  // M2.2: intro + team seed as settings (team = 11 members, full names).
   // M2.3: 陈业昕's 技术总监 removed (he keeps 实习咖啡师 only);
-  // 杨扬 added as 咖啡豆供应商 — the count stays 12.
+  // 杨扬 added as 咖啡豆供应商. M2.5: 刘彦超's two entries merged
+  // into one (chairman + barista + developer); Muse gains 开发者 —
+  // the count drops 12 -> 11.
   assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
   assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
   assert.equal(settings["brand.hero_image_key"], "images/882902a0ed6b-brand_img_03.webp");
-  const team = JSON.parse(settings["brand.team"] ?? "[]") as { name: string; role: string }[];
-  assert.equal(team.length, 12);
-  assert.equal(team.find((m) => m.role === "特聘拉花师")?.name, "赵若男");
-  assert.equal(team.find((m) => m.role === "市场总监")?.name, "蒋婷");
-  assert.equal(team.find((m) => m.role === "咖啡豆供应商")?.name, "杨扬");
-  assert.ok(!team.some((m) => m.role === "技术总监"), "no CTO role on the public page");
-  assert.ok(!team.some((m) => m.role.includes("师傅")), "no 师傅 suffix on the latte-artist title");
+  const team = JSON.parse(settings["brand.team"] ?? "[]") as {
+    name: string;
+    roles: string[];
+    roles_en?: string[];
+  }[];
+  assert.equal(team.length, 11);
+  assert.equal(team.find((m) => m.roles.includes("特聘拉花师"))?.name, "赵若男");
+  assert.equal(team.find((m) => m.roles.includes("市场总监"))?.name, "蒋婷");
+  assert.equal(team.find((m) => m.roles.includes("咖啡豆供应商"))?.name, "杨扬");
+  assert.ok(!team.some((m) => m.roles.includes("技术总监")), "no CTO role on the public page");
+  assert.ok(
+    !team.some((m) => m.roles.some((r) => r.includes("师傅"))),
+    "no 师傅 suffix on the latte-artist title",
+  );
+  // M2.5: 刘彦超 appears exactly once, carrying all three roles.
+  const lyc = team.filter((m) => m.name === "刘彦超");
+  assert.equal(lyc.length, 1, "刘彦超 merged into a single entry");
+  assert.deepEqual(lyc[0]?.roles, ["董事长", "咖啡师", "开发者"]);
+  assert.deepEqual(lyc[0]?.roles_en, ["Chairman", "Barista", "Developer"]);
+  // M2.5: Muse carries board secretary + developer.
+  const muse = team.find((m) => m.name === "Muse");
+  assert.deepEqual(muse?.roles, ["董秘", "开发者"]);
+  assert.deepEqual(muse?.roles_en, ["Board Secretary", "Developer"]);
   // M2.4: the 初号机 alias is gone from the seed team entirely.
   assert.ok(!team.some((m) => "note" in m), "no alias note in the seed team");
   // Nulls are skipped: no limits keys (Q8 undecided).

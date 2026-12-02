@@ -275,16 +275,16 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
   return parts.join("\n");
 }
 
-/** Team section (M2.2, layout redesigned M2.4): name and role are
- *  stacked blocks — the name large, the role small and muted below it.
- *  No alias/note is ever rendered (the 初号机 parenthetical was removed
- *  from the team data in M2.4). */
+/** Team section (M2.2, layout redesigned M2.4, multi-role M2.5): name
+ *  and roles are stacked blocks — the name large, the roles small and
+ *  muted below it, joined with " · ". No alias/note is ever rendered
+ *  (the 初号机 parenthetical was removed from the team data in M2.4). */
 function teamHtml(config: ShopConfig, lang: Lang): string {
   const t = ui(lang);
   const items = config.team
     .map((m) => {
-      const role = lang === "en" ? m.roleEn : m.role;
-      return `<li><strong>${esc(m.name)}</strong><span class="role">${esc(role)}</span></li>`;
+      const roles = lang === "en" ? m.rolesEn : m.roles;
+      return `<li><strong>${esc(m.name)}</strong><span class="role">${esc(roles.join(" · "))}</span></li>`;
     })
     .join("");
   return `<section class="card team"><h2>${esc(t.teamHeading)}</h2><ul>${items}</ul></section>`;

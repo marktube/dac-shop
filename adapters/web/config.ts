@@ -8,11 +8,12 @@
 import type { ShopDb } from "./db.ts";
 import type { ShopLimits } from "./index.ts";
 
-/** One public team member (M2.2): name as given, role in both languages. */
+/** One public team member (M2.2; multi-role since M2.5): name as given,
+ *  roles in both languages, in display order. */
 export interface TeamMember {
   name: string;
-  role: string;
-  roleEn: string;
+  roles: string[];
+  rolesEn: string[];
 }
 
 export interface ShopConfig {
@@ -127,7 +128,11 @@ function parsePositiveInt(raw: string | null): number | undefined {
   return Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
-/** Parses the brand.team settings JSON; malformed entries are dropped. */
+/** Parses the brand.team settings JSON; malformed entries are dropped.
+ *  M2.5: members carry roles/roles_en arrays. A legacy single
+ *  role/role_en string (pre-M2.5 seed) is accepted as a one-role list,
+ *  so the new code still renders if it deploys before the seed is
+ *  re-applied. */
 function parseTeam(raw: string | null): TeamMember[] {
   if (raw === null || raw === "") return [];
   try {
@@ -137,14 +142,20 @@ function parseTeam(raw: string | null): TeamMember[] {
     for (const m of parsed as Record<string, unknown>[]) {
       if (typeof m !== "object" || m === null) continue;
       const name = m["name"];
-      const role = m["role"];
-      if (typeof name !== "string" || name === "" || typeof role !== "string" || role === "") continue;
-      const roleEn = m["role_en"];
-      out.push({
-        name,
-        role,
-        roleEn: typeof roleEn === "string" && roleEn !== "" ? roleEn : role,
-      });
+      if (typeof name !== "string" || name === "") continue;
+      const asRoles = (v: unknown): string[] | null =>
+        Array.isArray(v) && v.length > 0 && v.every((r) => typeof r === "string" && r !== "")
+          ? (v as string[])
+          : null;
+      // New shape first, legacy single-role string as fallback.
+      const roles =
+        asRoles(m["roles"]) ??
+        (typeof m["role"] === "string" && m["role"] !== "" ? [m["role"]] : null);
+      if (roles === null) continue;
+      const rolesEn =
+        asRoles(m["roles_en"]) ??
+        (typeof m["role_en"] === "string" && m["role_en"] !== "" ? [m["role_en"]] : roles);
+      out.push({ name, roles, rolesEn });
     }
     return out;
   } catch {

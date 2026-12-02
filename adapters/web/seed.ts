@@ -33,8 +33,9 @@ export interface SeedMenuFile {
 
 export interface SeedTeamMember {
   name: string;
-  role: string;
-  role_en?: string;
+  /** Roles in display order (M2.5: arrays; a member may hold several). */
+  roles: string[];
+  roles_en?: string[];
 }
 
 export interface SeedBrandFile {
