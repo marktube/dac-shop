@@ -1,15 +1,16 @@
 // Worker entry point — M2 web ordering site + M3 /admin + M4 /wechat & /a/
 // (DESIGN.md §5). Wires the web handlers to the live D1 binding, the
 // admin handlers to the admin env, and the WeChat adapter to the WeChat
-// env (Worker Secrets — never code; see docs/M4-NOTES.md).
-// /b/, /history and /assets return 404 until their milestones land
-// (M5/M6/M8).
+// env (Worker Secrets — never code; see docs/M4-NOTES.md). Product images
+// stream from the R2 binding via /assets/* (M2.1).
+// /b/ and /history return 404 until their milestones land (M5/M6).
 // Env note: there are no @cloudflare/workers-types in this repo (M1),
 // so env.DB is cast to the small structural D1Like interface the data
 // layer defines — the binding itself is declared in wrangler.toml.
 
 import { handleWebRequest } from "../adapters/web/handlers.ts";
 import { handleAdminRequest, type AdminEnv } from "../adapters/web/admin.ts";
+import type { R2BucketLike } from "../adapters/web/assets.ts";
 import {
   handleAnswerPage,
   handleWechatRequest,
@@ -20,6 +21,8 @@ import { APP_VERSION } from "./version.ts";
 
 interface ShopEnv {
   DB: unknown;
+  /** R2 bucket for product images (DESIGN.md §2.3, M2.1). */
+  ASSETS?: unknown;
   /** Salted SHA-256 of the owner passphrase (Worker Secret). */
   ADMIN_PASSPHRASE_HASH?: string;
   /** Salt for the passphrase hash (Worker Secret). */
@@ -64,6 +67,6 @@ export default {
       };
       return handleAdminRequest(request, db, adminEnv);
     }
-    return handleWebRequest(request, db);
+    return handleWebRequest(request, db, { assets: env.ASSETS as R2BucketLike | undefined });
   },
 };

@@ -36,6 +36,8 @@ import {
 } from "./auth.ts";
 import {
   DbConflictError,
+  PayStatusError,
+  PaymentRequiredError,
   shopDateString,
   type OrderRow,
   type ProductInput,
@@ -126,6 +128,7 @@ function adminOrderJson(order: OrderRow): Record<string, unknown> {
     pickup_no: order.pickup_no,
     order_date: order.order_date,
     order_status: order.order_status,
+    pay_status: order.pay_status,
     fulfillment_mode: order.fulfillment_mode,
     customer_name: order.customer_name,
     total_amount: order.total_amount,
@@ -350,6 +353,8 @@ export async function handleAdminRequest(
     }
   } catch (e) {
     if (e instanceof OrderTransitionError) return errorJson("ORDER_NOT_CANCELLABLE", e.message, 409);
+    if (e instanceof PaymentRequiredError) return errorJson("PAYMENT_REQUIRED", e.message, 409);
+    if (e instanceof PayStatusError) return errorJson("PAY_STATUS", e.message, 409);
     if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", e.message, 409);
     if (e instanceof MenuError) return errorJson("INVALID_PRODUCT", e.message, 400);
     console.error("handleAdminRequest failed:", e);
@@ -457,6 +462,28 @@ async function handleAdminApi(
   const isOwner = authed.session.role === "owner";
   const b = (body ?? {}) as Record<string, unknown>;
 
+  // M2.1: confirm in-store payment (owner + staff — the person at the
+  // till confirms the money arrived). pay_status unpaid -> confirmed
+  // only; anything else is a 409.
+  const payMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/pay$/i.exec(path);
+  if (payMatch) {
+    try {
+      const confirmed = await db.confirmPayment(
+        payMatch[1] as string,
+        authed.session.role,
+        nowMs,
+      );
+      if (!confirmed) return errorJson("ORDER_NOT_FOUND", "订单不存在", 404);
+      return jsonResponse(adminOrderJson(confirmed));
+    } catch (e) {
+      if (e instanceof PayStatusError) {
+        return errorJson("PAY_STATUS", "该订单已确认过支付（或不在未支付状态）", 409);
+      }
+      if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);
+      throw e;
+    }
+  }
+
   const statusMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/status$/i.exec(path);
   if (statusMatch) {
     const to = b.to_status;
@@ -474,6 +501,7 @@ async function handleAdminApi(
       return jsonResponse(adminOrderJson(moved));
     } catch (e) {
       if (e instanceof OrderTransitionError) return errorJson("ORDER_NOT_CANCELLABLE", e.message, 409);
+      if (e instanceof PaymentRequiredError) return errorJson("PAYMENT_REQUIRED", e.message, 409);
       if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);
       throw e;
     }

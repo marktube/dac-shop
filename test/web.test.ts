@@ -27,6 +27,9 @@ test("web: valid order request passes validation", () => {
     lines: [{ product_id: "latte", qty: 2 }],
     fulfillment_mode: "pickup",
     source: "direct",
+    customer_name: "阿超",
+    contact: "13800000000",
+    requested_text: "15:30",
   });
   assert.equal(req.order_uuid, "123e4567-e89b-12d3-a456-426614174000");
 });

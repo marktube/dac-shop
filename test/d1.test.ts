@@ -170,6 +170,9 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
       lines: [{ product_id: "orange-c-americano", qty: 1, options: ["iced", "less-sugar", "standard-ice"] }],
       fulfillment_mode: "pickup",
       source: "direct",
+      customer_name: "阿超",
+      contact: "13800000000",
+      requested_text: "16:00",
     }),
   );
   assert.equal(second.status, 201);
@@ -187,6 +190,9 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
       lines: [{ product_id: "banana-latte", qty: 1 }],
       fulfillment_mode: "pickup",
       source: "direct",
+      customer_name: "阿超",
+      contact: "13800000000",
+      requested_text: "15:30",
     }),
   );
   // Same UUID, different body -> 409 (idempotency, not a new order).
@@ -197,6 +203,9 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
       lines: [{ product_id: "orange-c-americano", qty: 1 }],
       fulfillment_mode: "pickup",
       source: "direct",
+      customer_name: "阿超",
+      contact: "13800000000",
+      requested_text: "15:30",
     }),
   );
   assert.equal(conflict.status, 409);

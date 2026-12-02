@@ -23,6 +23,25 @@ export class DbConflictError extends Error {
   }
 }
 
+/** Thrown when a payment confirmation is impossible (already confirmed). */
+export class PayStatusError extends Error {
+  readonly code = "PAY_STATUS";
+  constructor(message: string) {
+    super(message);
+    this.name = "PayStatusError";
+  }
+}
+
+/** Thrown when a status move is blocked until payment is confirmed
+ *  (M2.1 payment-first flow: created -> preparing needs pay confirmed). */
+export class PaymentRequiredError extends Error {
+  readonly code = "PAYMENT_REQUIRED";
+  constructor(message: string) {
+    super(message);
+    this.name = "PaymentRequiredError";
+  }
+}
+
 /** Minimal D1 surface used by D1ShopDb (structural: env.DB satisfies it). */
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -153,10 +172,21 @@ export interface ShopDb {
   /** General status move via the core state machine (owner/staff).
    *  Returns null when the order does not exist; throws
    *  OrderTransitionError on an illegal move, DbConflictError on a
-   *  concurrent change. */
+   *  concurrent change. M2.1 payment-first gate: created -> preparing
+   *  throws PaymentRequiredError while pay_status is not 'confirmed'. */
   transitionOrderStatus(
     order_uuid: string,
     toStatus: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null>;
+  /** Confirms in-store payment (owner/staff, M2.1): pay_status
+   *  unpaid -> confirmed only. Returns null when the order does not
+   *  exist; throws PayStatusError otherwise. Records a 'pay_confirmed'
+   *  timeline event (the event name is already listed in the 0001
+   *  schema comment for order_events). */
+  confirmPayment(
+    order_uuid: string,
     actor: string,
     nowMs: number,
   ): Promise<OrderRow | null>;
@@ -646,6 +676,15 @@ export class D1ShopDb implements ShopDb {
     if (!order) return null;
     // Throws OrderTransitionError on an illegal move.
     transitionOrder(order.order_status as OrderStatus, toStatus as OrderStatus);
+    // M2.1 payment-first gate: a created order may only start being
+    // made once its in-store payment is confirmed.
+    if (
+      order.order_status === "created" &&
+      toStatus === "preparing" &&
+      order.pay_status !== "confirmed"
+    ) {
+      throw new PaymentRequiredError("请先确认支付，再开始制作");
+    }
     const updated = await this.db
       .prepare(
         "UPDATE orders SET order_status = ?, updated_at = ? " +
@@ -665,6 +704,39 @@ export class D1ShopDb implements ShopDb {
     const moved = await this.getOrderByUuid(order_uuid);
     if (!moved) throw new Error("transitionOrderStatus: order vanished after update");
     return moved;
+  }
+
+  async confirmPayment(
+    order_uuid: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = await this.getOrderByUuid(order_uuid);
+    if (!order) return null;
+    if (order.pay_status !== "unpaid") {
+      throw new PayStatusError(
+        `Order ${order_uuid} pay_status is ${order.pay_status}, not unpaid`,
+      );
+    }
+    const updated = await this.db
+      .prepare(
+        "UPDATE orders SET pay_status = 'confirmed', updated_at = ? " +
+          "WHERE order_uuid = ? AND pay_status = 'unpaid'",
+      )
+      .bind(nowMs, order_uuid)
+      .run();
+    if ((updated.meta?.changes ?? 0) === 0) {
+      throw new DbConflictError(`Order ${order_uuid} changed concurrently`);
+    }
+    await this.db
+      .prepare(
+        "INSERT INTO order_events (order_uuid, event, actor, created_at) VALUES (?, 'pay_confirmed', ?, ?)",
+      )
+      .bind(order_uuid, actor, nowMs)
+      .run();
+    const confirmed = await this.getOrderByUuid(order_uuid);
+    if (!confirmed) throw new Error("confirmPayment: order vanished after update");
+    return confirmed;
   }
 
   async setProductAvailable(
@@ -1187,10 +1259,37 @@ export class MemoryShopDb implements ShopDb {
     const order = this.orders.get(order_uuid);
     if (!order) return null;
     transitionOrder(order.order_status as OrderStatus, toStatus as OrderStatus);
+    // M2.1 payment-first gate (same rule as D1ShopDb).
+    if (
+      order.order_status === "created" &&
+      toStatus === "preparing" &&
+      order.pay_status !== "confirmed"
+    ) {
+      throw new PaymentRequiredError("请先确认支付，再开始制作");
+    }
     order.order_status = toStatus;
     order.updated_at = nowMs;
     this.orders.set(order_uuid, order);
     this.events.get(order_uuid)?.push({ event: toStatus, actor, created_at: nowMs });
+    return structuredClone(order);
+  }
+
+  async confirmPayment(
+    order_uuid: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = this.orders.get(order_uuid);
+    if (!order) return null;
+    if (order.pay_status !== "unpaid") {
+      throw new PayStatusError(
+        `Order ${order_uuid} pay_status is ${order.pay_status}, not unpaid`,
+      );
+    }
+    order.pay_status = "confirmed";
+    order.updated_at = nowMs;
+    this.orders.set(order_uuid, order);
+    this.events.get(order_uuid)?.push({ event: "pay_confirmed", actor, created_at: nowMs });
     return structuredClone(order);
   }
 

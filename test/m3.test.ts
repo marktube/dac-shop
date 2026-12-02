@@ -243,7 +243,7 @@ test("m3: authenticated admin sees the orders list; session expires after 12h", 
   );
   assert.equal(authed.status, 200);
   assert.match(authed.text, /001/);
-  assert.match(authed.text, /待确认/);
+  assert.match(authed.text, /待确认支付/);
   assert.match(authed.text, /阿超/);
   // 13 hours later the same cookie no longer works.
   const expired = await callAdmin(
@@ -290,7 +290,7 @@ test("m3: status moves need CSRF and follow the state machine", async () => {
     ),
   );
   assert.equal(badCsrf.status, 403);
-  // created -> completed is illegal; created -> preparing is fine.
+  // created -> completed is illegal; created -> preparing needs payment first (M2.1).
   const illegal = await callAdmin(
     db,
     req(
@@ -301,6 +301,23 @@ test("m3: status moves need CSRF and follow the state machine", async () => {
     ),
   );
   assert.equal(illegal.status, 409);
+  const unpaid = await callAdmin(
+    db,
+    req(
+      "POST",
+      `/api/admin/orders/${UUID1}/status`,
+      { to_status: "preparing" },
+      { cookie, "x-csrf-token": csrf },
+    ),
+  );
+  assert.equal(unpaid.status, 409);
+  assert.equal(unpaid.json?.error, "PAYMENT_REQUIRED");
+  const paid = await callAdmin(
+    db,
+    req("POST", `/api/admin/orders/${UUID1}/pay`, {}, { cookie, "x-csrf-token": csrf }),
+  );
+  assert.equal(paid.status, 200, paid.text);
+  assert.equal(paid.json?.pay_status, "confirmed");
   for (const [to, label] of [
     ["preparing", "preparing"],
     ["ready", "ready"],
@@ -428,11 +445,17 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
   // Reusing the same code fails (single-use, atomic).
   const reuse = await callAdmin(db, formReq("/admin/staff/join", { code }));
   assert.equal(reuse.status, 403);
-  // Staff can see orders and move them…
+  // Staff can see orders, confirm payment, and move them…
   const list = await callAdmin(db, new Request("https://shop.test/admin", { headers: { cookie: staffCookie } }));
   assert.equal(list.status, 200);
   assert.match(list.text, /001/);
   const staffCsrf = deriveCsrfToken(staffToken);
+  // M2.1: staff confirms the in-store payment first, then starts making.
+  const staffPaid = await callAdmin(
+    db,
+    req("POST", `/api/admin/orders/${UUID1}/pay`, {}, { cookie: staffCookie, "x-csrf-token": staffCsrf }),
+  );
+  assert.equal(staffPaid.status, 200, staffPaid.text);
   const moved = await callAdmin(
     db,
     req("POST", `/api/admin/orders/${UUID1}/status`, { to_status: "preparing" }, { cookie: staffCookie, "x-csrf-token": staffCsrf }),

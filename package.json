@@ -1,5 +1,5 @@
 {
-  "description": "Edge-first shop framework for solo shop owners — one person, one laptop, one Cloudflare account (DESIGN.md v0.3, M4 WeChat Official Account adapter + answer pages).",
+  "description": "Edge-first shop framework for solo shop owners — one person, one laptop, one Cloudflare account (DESIGN.md v0.3, M2.1 product images + required checkout fields + payment-first admin flow).",
   "devDependencies": {
     "wrangler": "^3.0.0"
   },

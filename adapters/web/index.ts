@@ -146,23 +146,29 @@ export function validateCreateOrderRequest(body: unknown): CreateOrderRequest {
   if (typeof b.source !== "string" || !ORDER_SOURCES.includes(b.source)) {
     throw new OrderRequestError(`source must be one of: ${ORDER_SOURCES.join(", ")}`);
   }
-  if (b.customer_name !== undefined) {
-    if (typeof b.customer_name !== "string" || b.customer_name.length > MAX_NAME_LEN) {
-      throw new OrderRequestError(`customer_name must be a string up to ${MAX_NAME_LEN} chars`);
-    }
+  // M2.1: checkout identity is required — an order without a name, a
+  // contact and a pickup/delivery time cannot be fulfilled or chased.
+  // Whitespace-only counts as missing.
+  if (typeof b.customer_name !== "string" || b.customer_name.trim().length === 0) {
+    throw new OrderRequestError("customer_name is required");
   }
-  if (b.contact !== undefined) {
-    if (typeof b.contact !== "string" || b.contact.length > MAX_CONTACT_LEN) {
-      throw new OrderRequestError(`contact must be a string up to ${MAX_CONTACT_LEN} chars`);
-    }
+  if (b.customer_name.length > MAX_NAME_LEN) {
+    throw new OrderRequestError(`customer_name must be a string up to ${MAX_NAME_LEN} chars`);
+  }
+  if (typeof b.contact !== "string" || b.contact.trim().length === 0) {
+    throw new OrderRequestError("contact is required");
+  }
+  if (b.contact.length > MAX_CONTACT_LEN) {
+    throw new OrderRequestError(`contact must be a string up to ${MAX_CONTACT_LEN} chars`);
   }
   if (b.requested_at !== undefined && !Number.isInteger(b.requested_at)) {
     throw new OrderRequestError("requested_at must be an integer epoch (ms)");
   }
-  if (b.requested_text !== undefined) {
-    if (typeof b.requested_text !== "string" || b.requested_text.length > MAX_TEXT_LEN) {
-      throw new OrderRequestError(`requested_text must be a string up to ${MAX_TEXT_LEN} chars`);
-    }
+  if (typeof b.requested_text !== "string" || b.requested_text.trim().length === 0) {
+    throw new OrderRequestError("requested_text is required");
+  }
+  if (b.requested_text.length > MAX_TEXT_LEN) {
+    throw new OrderRequestError(`requested_text must be a string up to ${MAX_TEXT_LEN} chars`);
   }
   if (b.fulfillment_fields !== undefined) {
     if (typeof b.fulfillment_fields !== "object" || b.fulfillment_fields === null) {

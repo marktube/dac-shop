@@ -43,6 +43,8 @@ export interface DisplayProduct {
   badge: string | null;
   tags: string[];
   description: string | null;
+  /** Storage key under /assets/* (null = no image; renders without one). */
+  image_key: string | null;
   available: number;
   sort_order: number;
   option_groups: DisplayOptionGroup[];
@@ -69,6 +71,7 @@ export function displayProducts(rows: readonly ProductRow[]): DisplayProduct[] {
     badge: r.badge,
     tags: safeJsonArray<string[]>(r.tags, []),
     description: r.description,
+    image_key: r.image_key ?? null,
     available: r.available,
     sort_order: r.sort_order,
     option_groups: safeJsonArray<DisplayOptionGroup[]>(r.option_groups, []),
@@ -99,6 +102,19 @@ export const ORDER_STATUS_LABELS: Readonly<Record<string, string>> = {
   delivered: "已送达",
 };
 
+/** Human labels for pay_status (never show the raw value to staff). */
+export const PAY_STATUS_LABELS: Readonly<Record<string, string>> = {
+  unpaid: "未支付",
+  claimed: "待确认",
+  confirmed: "已确认",
+  refunded: "已退款",
+};
+
+/** Timeline labels for order_events that are not status moves. */
+export const ORDER_EVENT_LABELS: Readonly<Record<string, string>> = {
+  pay_confirmed: "确认支付",
+};
+
 const CSS = [
   "*{box-sizing:border-box}",
   "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:#222;background:#faf7f2}",
@@ -111,6 +127,8 @@ const CSS = [
   "h2.series{margin:22px 4px 8px;font-size:17px;border-left:4px solid #c89b6a;padding-left:8px}",
   ".card{background:#fff;border:1px solid #eadfce;border-radius:12px;padding:14px;margin:10px 0}",
   ".card.soldout{opacity:.55}",
+  ".card img.product-img{width:100%;border-radius:10px;display:block;margin-bottom:8px}",
+  ".req{color:#b3261e;font-weight:700}",
   ".card h3{margin:0 0 4px;font-size:16px}",
   ".badge{display:inline-block;background:#f3e3c8;color:#7a4d16;border-radius:4px;font-size:12px;padding:1px 6px;margin-left:6px}",
   ".tags{color:#999;font-size:12px;margin:2px 0 6px}",
@@ -186,6 +204,9 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct): string {
     .join("");
   return (
     `<article class="card${soldOut ? " soldout" : ""}" data-product-id="${esc(p.product_id)}" data-price="${p.price_amount}">` +
+    (p.image_key
+      ? `<img class="product-img" src="/assets/${esc(p.image_key)}" alt="${esc(p.name)}" loading="lazy">`
+      : "") +
     `<h3>${esc(p.name)}${p.badge ? `<span class="badge">${esc(p.badge)}</span>` : ""}</h3>` +
     (p.name_en ? `<div class="tags">${esc(p.name_en)}</div>` : "") +
     (p.tags.length > 0 ? `<div class="tags">${p.tags.map(esc).join(" · ")}</div>` : "") +
@@ -287,9 +308,10 @@ function orderScriptHtml(): string {
     "  var contact=document.getElementById('contact').value.trim();",
     "  var reqText=document.getElementById('requested_text').value.trim();",
     "  var note=document.getElementById('note').value.trim();",
-    "  if(name){body.customer_name=name;}",
-    "  if(contact){body.contact=contact;}",
-    "  if(reqText){body.requested_text=reqText;}",
+    "  if(!name||!contact||!reqText){errorEl.textContent='请填写称呼、联系方式和取餐 / 送达时间。';return;}",
+    "  body.customer_name=name;",
+    "  body.contact=contact;",
+    "  body.requested_text=reqText;",
     "  if(note){body.note=note;}",
     "  checkoutBtn.disabled=true;checkoutBtn.textContent='提交中…';",
     "  fetch('/api/orders',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})",
@@ -340,9 +362,9 @@ export function renderOrderPage(
     `<section class="card"><h3>结账信息</h3><form class="checkout" id="checkout-form">` +
     `<div class="radio-row">${modeRadios}</div>` +
     `<div id="desk-field" style="display:none"><label for="desk_no">工位 / 房间号</label><input type="text" id="desk_no" maxlength="100" placeholder="送餐到工位时填写"></div>` +
-    `<label for="customer_name">称呼（可选）</label><input type="text" id="customer_name" maxlength="50" placeholder="怎么称呼你">` +
-    `<label for="contact">联系方式（可选）</label><input type="tel" id="contact" maxlength="100" placeholder="微信 / 电话">` +
-    `<label for="requested_text">取餐 / 送达时间（可选）</label><input type="text" id="requested_text" maxlength="100" placeholder="例如：现在做 / 10 分钟后 / 15:30">` +
+    `<label for="customer_name">称呼 <span class="req">*</span></label><input type="text" id="customer_name" maxlength="50" placeholder="怎么称呼你" required>` +
+    `<label for="contact">联系方式 <span class="req">*</span></label><input type="tel" id="contact" maxlength="100" placeholder="微信 / 电话" required>` +
+    `<label for="requested_text">取餐 / 送达时间 <span class="req">*</span></label><input type="text" id="requested_text" maxlength="100" placeholder="例如：现在做 / 10 分钟后 / 15:30" required>` +
     `<label for="note">整单备注（可选）</label><textarea id="note" maxlength="500"></textarea>` +
     `<div id="order-error" role="alert"></div>` +
     `</form></section></main>` +

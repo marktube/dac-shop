@@ -68,6 +68,10 @@ const ORDER_BODY = {
   ],
   fulfillment_mode: "pickup",
   source: "direct",
+  // M2.1: checkout identity is required (name, contact, requested time).
+  customer_name: "阿超",
+  contact: "13800000000",
+  requested_text: "15:30",
 };
 
 test("m2: health probe returns ok", async () => {

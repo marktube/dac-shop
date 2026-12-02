@@ -8,7 +8,7 @@
 // unacknowledged orders; auto-reload only when the admin has not
 // interacted with the page in the last 10 seconds.
 
-import { esc, ORDER_STATUS_LABELS, pageShell } from "./render.ts";
+import { esc, ORDER_EVENT_LABELS, ORDER_STATUS_LABELS, PAY_STATUS_LABELS, pageShell } from "./render.ts";
 import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
 import type { ShopConfig } from "./config.ts";
 import type { OrderEventRow, OrderRow, ProductRow } from "./db.ts";
@@ -78,9 +78,16 @@ function orderRowHtml(order: OrderRow): string {
   const unack = order.order_status === "created";
   const label = ORDER_STATUS_LABELS[order.order_status] ?? order.order_status;
   const created = new Date(order.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
+  // M2.1: the list tag names the next action — payment first, then making.
+  const tag =
+    order.order_status === "created" && order.pay_status === "unpaid"
+      ? ' <span class="tag unack">待确认支付</span>'
+      : order.order_status === "created"
+        ? ' <span class="tag unack">待制作</span>'
+        : "";
   return (
     `<tr class="${unack ? "unack" : ""}" data-updated="${order.updated_at}">` +
-    `<td><a href="/admin/orders/${esc(order.order_uuid)}">${esc(order.pickup_no)}</a>${unack ? ' <span class="tag unack">待确认</span>' : ""}</td>` +
+    `<td><a href="/admin/orders/${esc(order.order_uuid)}">${esc(order.pickup_no)}</a>${tag}</td>` +
     `<td>${esc(label)}</td>` +
     `<td>${esc(FULFILLMENT_MODE_LABELS[order.fulfillment_mode] ?? order.fulfillment_mode)}</td>` +
     `<td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td>` +
@@ -150,7 +157,7 @@ export function renderAdminOrders(
     `<select name="status">${statusOptions}</select>` +
     `<input type="text" name="q" value="${esc(filter.q)}" placeholder="取餐号，如 007" maxlength="10">` +
     `<button class="btn" type="submit">筛选</button></div></form>` +
-    `<p class="muted">共 ${total} 单 · “待确认”指刚下单、还没开始做的单，推进状态后即确认。</p>` +
+    `<p class="muted">共 ${total} 单 · “待确认支付”指刚下单、还没确认收款的单，请先确认支付再开始制作；“待制作”指已确认支付、等着做的单。</p>` +
     (orders.length === 0
       ? `<p class="muted">没有符合条件的订单。</p>`
       : `<table class="admin"><thead><tr><th>取餐号</th><th>状态</th><th>方式</th><th>合计</th><th>称呼</th><th>下单时间</th></tr></thead><tbody>${rows}</tbody></table>`) +
@@ -197,28 +204,55 @@ export function renderAdminOrderDetail(
   const timeline = events
     .map(
       (e) =>
-        `<tr><td>${esc(ORDER_STATUS_LABELS[e.event] ?? e.event)}</td><td>${esc(e.actor ?? "")}</td><td>${esc(new Date(e.created_at).toLocaleString("zh-CN"))}</td></tr>`,
+        `<tr><td>${esc(ORDER_EVENT_LABELS[e.event] ?? ORDER_STATUS_LABELS[e.event] ?? e.event)}</td><td>${esc(e.actor ?? "")}</td><td>${esc(new Date(e.created_at).toLocaleString("zh-CN"))}</td></tr>`,
     )
     .join("");
   const created = new Date(order.created_at).toLocaleString("zh-CN");
-  const buttons = nextStatuses
-    .map(
-      (s) =>
-        `<button class="btn" type="button" data-status="${esc(s)}">${esc(ORDER_STATUS_LABELS[s] ?? s)}</button>`,
-    )
-    .join("");
+  // M2.1: action verbs, not status nouns — and the payment-first gate.
+  // "开始制作" stays visible while unpaid so the flow is discoverable,
+  // but disabled, with the reason printed next to the buttons.
+  const ACTION_LABELS: Readonly<Record<string, string>> = {
+    preparing: "开始制作",
+    ready: "可取餐",
+    completed: "已完成",
+    delivered: "已送达",
+    cancelled: "取消订单",
+  };
+  const isCreated = order.order_status === "created";
+  const paid = order.pay_status === "confirmed";
+  const buttons: string[] = [];
+  if (isCreated && order.pay_status === "unpaid") {
+    buttons.push(`<button class="btn" type="button" data-pay>确认支付</button>`);
+  }
+  for (const s of nextStatuses) {
+    const label = ACTION_LABELS[s] ?? ORDER_STATUS_LABELS[s] ?? s;
+    if (s === "preparing" && isCreated && !paid) {
+      buttons.push(`<button class="btn" type="button" data-status="${esc(s)}" disabled>${esc(label)}</button>`);
+    } else {
+      buttons.push(`<button class="btn" type="button" data-status="${esc(s)}">${esc(label)}</button>`);
+    }
+  }
+  const buttonsHtml = buttons.join("");
+  const payHint = isCreated && !paid ? `<p class="muted">请先确认支付后再开始制作。</p>` : "";
   const js = [
     "(function(){",
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
     "var uuid=document.getElementById('order-uuid').textContent;",
     "var err=document.getElementById('admin-error');",
+    "function post(url,body){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
     "document.addEventListener('click',function(ev){",
     "  var t=ev.target;",
+    "  if(t.hasAttribute('data-pay')){",
+    "    t.disabled=true;",
+    "    post('/api/admin/orders/'+uuid+'/pay',{})",
+    "      .then(function(out){if(out.status===200){window.location.reload();return;}err.textContent=(out.data&&out.data.message)||'操作失败，请重试。';t.disabled=false;})",
+    "      .catch(function(){err.textContent='网络异常，请重试。';t.disabled=false;});",
+    "    return;",
+    "  }",
     "  if(!t.hasAttribute('data-status')){return;}",
     "  var to=t.getAttribute('data-status');",
     "  t.disabled=true;",
-    "  fetch('/api/admin/orders/'+uuid+'/status',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({to_status:to})})",
-    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "  post('/api/admin/orders/'+uuid+'/status',{to_status:to})",
     "    .then(function(out){if(out.status===200){window.location.reload();return;}err.textContent=(out.data&&out.data.message)||'操作失败，请重试。';t.disabled=false;})",
     "    .catch(function(){err.textContent='网络异常，请重试。';t.disabled=false;});",
     "});",
@@ -237,11 +271,11 @@ export function renderAdminOrderDetail(
     (order.customer_name ? `<tr><td>称呼</td><td>${esc(order.customer_name)}</td></tr>` : "") +
     (order.contact ? `<tr><td>联系方式</td><td>${esc(order.contact)}</td></tr>` : "") +
     (order.note ? `<tr><td>整单备注</td><td>${esc(order.note)}</td></tr>` : "") +
-    `<tr><td>支付</td><td>${esc(order.pay_status)}（到店付，L1）</td></tr>` +
+    `<tr><td>支付</td><td>${esc(PAY_STATUS_LABELS[order.pay_status] ?? order.pay_status)}（到店付，L1）</td></tr>` +
     `<tr><td>合计</td><td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td></tr>` +
     `</tbody></table>${items}</section>` +
-    (nextStatuses.length > 0
-      ? `<div class="btn-row">${buttons}</div>`
+    (buttonsHtml
+      ? `<div class="btn-row">${buttonsHtml}</div>${payHint}`
       : `<p class="muted">该订单已到终态，不可再推进。</p>`) +
     `<h3>时间线</h3>` +
     (timeline

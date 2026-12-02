@@ -3,8 +3,8 @@
 // calls here, so the same handlers run in the Worker (D1ShopDb) and in
 // tests (MemoryShopDb). Routes mounted here: GET /, /order, /api/menu,
 // POST /api/orders, GET /o/:token, POST /api/orders/:uuid/cancel,
-// GET /__health. Everything else is 404: /admin, /wechat, /a/, /b/,
-// /history and /assets land in M3/M4/M6/M8.
+// GET /assets/*, GET /__health. Everything else is 404: /admin, /wechat,
+// /a/, /b/, /history land in M3/M4/M6/M8.
 
 import {
   priceOrder,
@@ -42,11 +42,14 @@ import {
   renderOrderPage,
   type DisplayProduct,
 } from "./render.ts";
+import { handleAssetRequest, type R2BucketLike } from "./assets.ts";
 
 const MAX_BODY_BYTES = 1_000_000;
 
 export interface HandlerOptions {
   now?: () => number;
+  /** R2 bucket for /assets/* (undefined = no storage configured: 404). */
+  assets?: R2BucketLike;
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -390,7 +393,7 @@ function menuJson(config: ShopConfig, rows: readonly ProductRow[]): Response {
       badge: p.badge,
       tags: p.tags,
       description: p.description,
-      image_key: null, // Images are served via /assets/* (M8); the seed has none yet.
+      image_key: p.image_key,
       available: p.available,
       sort_order: p.sort_order,
       option_groups: p.option_groups,
@@ -414,6 +417,11 @@ export async function handleWebRequest(
   }
 
   try {
+    // Product images stream straight from the R2 binding (M2.1); the
+    // handler 404s on unknown keys, so no D1/config load is needed here.
+    if (method === "GET" && path.startsWith("/assets/")) {
+      return handleAssetRequest(request, opts.assets);
+    }
     if (method === "GET" && (path === "/" || path === "/order")) {
       const config = await loadShopConfig(db);
       const rows = await db.listProducts();
@@ -448,7 +456,7 @@ export async function handleWebRequest(
     return errorJson("INTERNAL_ERROR", "服务器开小差了，请稍后再试", 500);
   }
 
-  // Not an M2 route (admin / wechat / answers / history / assets land later).
+  // Not a web route (admin / wechat / answers / history land elsewhere).
   const config = await loadShopConfig(db).catch(() => null);
   if (config && !request.headers.get("accept")?.includes("application/json")) {
     return htmlResponse(renderErrorPage(config, 404, "这个页面不存在"), 404);

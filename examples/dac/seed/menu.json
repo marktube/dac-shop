@@ -9,7 +9,7 @@
     },
     "gaps": [
       "GAP 1 — source & license (DESIGN.md §14.2 Q7): the qidi site's source repository URL, tech stack and license are unknown; the live site shows no license. The menu below reproduces only the menu as displayed on the public site. Get the author's OK before treating this data as reusable content, and do not fork any of that site's code.",
-      "GAP 2 — posters & product images not captured: the Nov 30 live check noted four brand posters but did not transcribe their copy or download images, and no product photos were extracted. This file is menu-only; examples/dac/brand.json (poster copy, brand story) still needs the poster text, and products below carry image_key null until images are supplied."
+      "GAP 2 — posters not captured: product images are supplied since M2.1 (brand_img_01 + brand_img_06–13 from the owner's handover package, stored in R2 as content-hashed keys under images/). The four brand posters (brand_img_02–05) are not product images; their copy still needs transcribing into examples/dac/brand.json."
     ],
     "options_model": {
       "note": "Per-drink option value lists + defaults transcribed from the live-site extraction (workspace/dac-shop-seed-menu-qidi-20261130.md §2). Constraints differ per drink: Dirty has no ice group and sweetness fixed to 无糖; 茶颜悦色联名限定款 and 香蕉拿铁 have no 无糖 option. All option price deltas are 0 (no paid options on this menu).",
@@ -39,7 +39,8 @@
         {
           "available": 1,
           "id": "geisha-sparkling-americano",
-          "image_key": null,
+          "image_key": "images/9a7525846c93-brand_img_06.webp",
+          "description": "浅烘瑰夏的花果明亮感，叠加气泡的轻盈与清醒。",
           "name": "浅烘瑰夏气泡冰美式",
           "name_en": "Light-Roast Geisha Sparkling Iced Americano",
           "price_amount": 1800,
@@ -110,7 +111,8 @@
         {
           "available": 1,
           "id": "geisha-dirty",
-          "image_key": null,
+          "image_key": "images/1aa64f9ca64a-brand_img_07.webp",
+          "description": "中烘瑰夏带来更稳的甜感与厚度，入口分层清晰。",
           "name": "中烘瑰夏 Dirty",
           "name_en": "Medium-Roast Geisha Dirty",
           "price_amount": 1700,
@@ -153,7 +155,8 @@
         {
           "available": 1,
           "id": "geisha-village-latte",
-          "image_key": null,
+          "image_key": "images/a3e5bd28ccf9-brand_img_08.webp",
+          "description": "瑰夏村庄豆制作的稳定型拿铁，香气柔和，甜感饱满。",
           "name": "瑰夏村庄拿铁",
           "name_en": "Geisha Village Latte",
           "price_amount": 1600,
@@ -234,7 +237,8 @@
         {
           "available": 1,
           "id": "geisha-citrus-latte",
-          "image_key": null,
+          "image_key": "images/a4e1dccaee63-brand_img_01.webp",
+          "description": "班奇玛吉瑰夏豆的细腻风味版本，白花与柑橘更突出。",
           "name": "白花柑橘瑰夏拿铁",
           "name_en": "White-Flower Citrus Geisha Latte",
           "price_amount": 1800,
@@ -324,7 +328,8 @@
         {
           "available": 1,
           "id": "chayanyuese-limited",
-          "image_key": null,
+          "image_key": "images/23b61965f426-brand_img_09.webp",
+          "description": "茶味奶咖系列的代表款，茶叶的清雅与奶咖的顺滑交织。",
           "name": "茶颜悦色联名限定款",
           "name_en": "Cha Yan Yue Se Co-branded Limited Edition",
           "price_amount": 1600,
@@ -408,7 +413,8 @@
         {
           "available": 1,
           "id": "blue-bottle-latte",
-          "image_key": null,
+          "image_key": "images/ba303d7c9f94-brand_img_10.webp",
+          "description": "保留灵感来源识别度，同时加入启迪第一深情咖啡馆的包装语境。",
           "name": "蓝瓶子灵感拿铁",
           "name_en": "Blue Bottle Inspiration Latte",
           "price_amount": 1800,
@@ -489,7 +495,8 @@
         {
           "available": 1,
           "id": "percent-collab-latte",
-          "image_key": null,
+          "image_key": "images/6fb31e7e6da1-brand_img_11.webp",
+          "description": "整体轮廓更简洁、更国际感，适合作为精品拿铁线。",
           "name": "% 联名拿铁",
           "name_en": "% Collaboration Latte",
           "price_amount": 1800,
@@ -578,7 +585,8 @@
         {
           "available": 1,
           "id": "orange-c-americano",
-          "image_key": null,
+          "image_key": "images/42cf3d345ee2-brand_img_12.webp",
+          "description": "橙子让美式更清爽，适合作为第一次尝试本店的选择。",
           "name": "橙 C 美式",
           "name_en": "Orange-C Americano",
           "price_amount": 1300,
@@ -649,7 +657,8 @@
         {
           "available": 1,
           "id": "banana-latte",
-          "image_key": null,
+          "image_key": "images/73ecf0d3e50f-brand_img_13.webp",
+          "description": "香蕉让拿铁更柔和。香甜但不喧闹，适合需要稳定续航的时候。",
           "name": "香蕉拿铁",
           "name_en": "Banana Latte",
           "price_amount": 1400,
