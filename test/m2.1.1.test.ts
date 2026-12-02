@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_CONFIG } from "../adapters/web/config.ts";
+import {
+  renderAdminOrders,
+  renderAdminSettings,
+  type AdminPageContext,
+} from "../adapters/web/admin-render.ts";
+
+function ctx(paused: boolean): AdminPageContext {
+  return {
+    config: { ...DEFAULT_CONFIG, paused },
+    role: "owner",
+    csrfToken: "test-csrf",
+    version: "test",
+    webhookConfigured: false,
+  };
+}
+
+test("settings page shows the current pause state", () => {
+  const pausedHtml = renderAdminSettings(ctx(true), { "shop.paused": "1" }, {}, true);
+  assert.match(pausedHtml, /当前接单状态：已暂停接单/);
+  assert.match(pausedHtml, /id="shop_paused" checked/);
+  const openHtml = renderAdminSettings(ctx(false), { "shop.paused": "0" }, {}, false);
+  assert.match(openHtml, /当前接单状态：正常接单中/);
+  assert.doesNotMatch(openHtml, /id="shop_paused" checked/);
+});
+
+test("settings form reloads after a successful save", () => {
+  const html = renderAdminSettings(ctx(false), {}, {}, false);
+  assert.match(html, /window\.location\.reload\(\)/);
+});
+
+test("orders list shows a banner while paused", () => {
+  const filter = { status: "", order_date: "2026-12-02", q: "", page: 1 };
+  const pausedHtml = renderAdminOrders(ctx(true), [], 0, filter, 0);
+  assert.match(pausedHtml, /当前已暂停接单，新单将被拒绝/);
+  const openHtml = renderAdminOrders(ctx(false), [], 0, filter, 0);
+  assert.doesNotMatch(openHtml, /当前已暂停接单/);
+});

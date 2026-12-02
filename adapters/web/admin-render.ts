@@ -150,6 +150,9 @@ export function renderAdminOrders(
   const rows = orders.map(orderRowHtml).join("");
   const body =
     `<h2>订单</h2>` +
+    (ctx.config.paused
+      ? `<p role="alert"><strong>当前已暂停接单，新单将被拒绝。如需恢复接单，请到“设置”取消暂停。</strong></p>`
+      : "") +
     `<div id="new-order-banner" role="alert"></div>` +
     `<span id="poll-since" style="display:none">${maxUpdatedAt}</span>` +
     `<form class="admin" method="get" action="/admin"><div class="btn-row">` +
@@ -402,13 +405,14 @@ export function renderAdminSettings(
     "  };",
     "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
     "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
-    "    .then(function(out){if(out.status===200){ok.textContent='已保存。';err.textContent='';return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
+    "    .then(function(out){if(out.status===200){ok.textContent='已保存，正在刷新…';err.textContent='';setTimeout(function(){window.location.reload();},600);return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
     "    .catch(function(){err.textContent='网络异常，请重试。';});",
     "});",
     "})();",
   ].join("\n");
   const body =
     `<h2>设置</h2>` +
+    `<p><strong>当前接单状态：${paused ? "已暂停接单" : "正常接单中"}</strong></p>` +
     `<h3>接单控制</h3>` +
     `<form class="admin" id="settings-form">` +
     `<label>同时未完成单上限（留空 = 不限） <input type="text" id="max_open_orders" value="${limits.max_open_orders ?? ""}" inputmode="numeric" placeholder="如 20"></label>` +
