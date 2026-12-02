@@ -36,6 +36,10 @@ export interface SeedTeamMember {
   /** Roles in display order (M2.5: arrays; a member may hold several). */
   roles: string[];
   roles_en?: string[];
+  /** Optional personal link for the member's name (M2.6: Muse only). */
+  link?: string;
+  /** Optional referral code shown under the member's roles (M2.6). */
+  referral_code?: string;
 }
 
 export interface SeedBrandFile {

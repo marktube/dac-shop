@@ -406,6 +406,36 @@ test("team: no 初号机 alias; name and role are separate blocks (M2.4)", async
   assert.ok(!en.text.includes("初号机"), "no alias on the English team page either");
 });
 
+test("team: Muse's name links to the referral URL and shows the code (M2.6)", async () => {
+  const db = seedDb();
+  const out = await get(db, "/?view=team");
+  assert.equal(out.status, 200);
+  // Exact URL, verbatim — no query string or code appended.
+  assert.ok(
+    out.text.includes('<strong><a href="https://muse.ai/join">Muse</a></strong>'),
+    "Muse's name links to exactly https://muse.ai/join",
+  );
+  assert.ok(
+    out.text.includes('<span class="referral">推荐码 A5NL5O</span>'),
+    "referral code shown on the Chinese team page",
+  );
+  // No other member's name is wrapped in a link.
+  const links = [...out.text.matchAll(/<strong><a href="[^"]+">([^<]+)<\/a><\/strong>/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(links, ["Muse"], "only Muse's name is a link");
+  const en = await get(db, "/?view=team&lang=en");
+  assert.equal(en.status, 200);
+  assert.ok(
+    en.text.includes('<strong><a href="https://muse.ai/join">Muse</a></strong>'),
+    "Muse's name links to the same URL on the English page",
+  );
+  assert.ok(
+    en.text.includes('<span class="referral">Referral code A5NL5O</span>'),
+    "referral code shown on the English team page",
+  );
+});
+
 test("responsive: showcase CSS has mobile + desktop breakpoints and nav spacing (M2.4)", async () => {
   const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
   assert.ok(src.includes("@media (max-width:560px)"), "mobile breakpoint");

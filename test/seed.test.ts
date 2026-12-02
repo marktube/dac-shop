@@ -128,6 +128,8 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
     name: string;
     roles: string[];
     roles_en?: string[];
+    link?: string;
+    referral_code?: string;
   }[];
   assert.equal(team.length, 11);
   assert.equal(team.find((m) => m.roles.includes("特聘拉花师"))?.name, "赵若男");
@@ -137,6 +139,15 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.ok(
     !team.some((m) => m.roles.some((r) => r.includes("师傅"))),
     "no 师傅 suffix on the latte-artist title",
+  );
+  // M2.6: only Muse carries a link + referral code, verbatim as supplied.
+  const museMember = team.find((m) => m.name === "Muse");
+  assert.equal(museMember?.link, "https://muse.ai/join");
+  assert.equal(museMember?.referral_code, "A5NL5O");
+  assert.equal(
+    team.filter((m) => m.link !== undefined).length,
+    1,
+    "no other member has a link",
   );
   // M2.5: 刘彦超 appears exactly once, carrying all three roles.
   const lyc = team.filter((m) => m.name === "刘彦超");

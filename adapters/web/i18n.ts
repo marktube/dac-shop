@@ -58,6 +58,8 @@ export interface UiStrings {
   increaseAria: string;
   /** Label shown on the language toggle (names the OTHER language). */
   toggleLabel: string;
+  /** Label before a team member's referral code (M2.6). */
+  referralCodeLabel: string;
 }
 
 export const UI: Readonly<Record<Lang, UiStrings>> = {
@@ -101,6 +103,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     decreaseAria: "减一杯",
     increaseAria: "加一杯",
     toggleLabel: "EN",
+    referralCodeLabel: "推荐码",
   },
   en: {
     orderTitle: "Order",
@@ -142,6 +145,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     decreaseAria: "One fewer cup",
     increaseAria: "One more cup",
     toggleLabel: "中文",
+    referralCodeLabel: "Referral code",
   },
 };
 

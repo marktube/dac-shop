@@ -186,6 +186,10 @@ const CSS = [
   ".team li{padding:12px 0}",
   ".team li strong{display:block;font-size:17px;line-height:1.35}",
   ".team .role{display:block;color:#888;font-size:13px;margin-top:3px}",
+  // M2.6: referral-code line under a member's roles (Muse only) — same
+  // muted treatment, one size smaller so it reads as a footnote.
+  ".team .referral{display:block;color:#999;font-size:12px;margin-top:2px}",
+  ".team li strong a{color:inherit;text-decoration:underline;text-underline-offset:2px}",
   // ---- Single-screen showcase (M2.3, SEM-style /) ----
   "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
   ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:#faf7f2}",
@@ -278,13 +282,22 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
 /** Team section (M2.2, layout redesigned M2.4, multi-role M2.5): name
  *  and roles are stacked blocks — the name large, the roles small and
  *  muted below it, joined with " · ". No alias/note is ever rendered
- *  (the 初号机 parenthetical was removed from the team data in M2.4). */
+ *  (the 初号机 parenthetical was removed from the team data in M2.4).
+ *  M2.6: a member with a link has its name wrapped in <a>; a member
+ *  with a referral code shows it on a small muted line under the roles
+ *  ("推荐码 A5NL5O" / "Referral code A5NL5O"). Only Muse has either. */
 function teamHtml(config: ShopConfig, lang: Lang): string {
   const t = ui(lang);
   const items = config.team
     .map((m) => {
       const roles = lang === "en" ? m.rolesEn : m.roles;
-      return `<li><strong>${esc(m.name)}</strong><span class="role">${esc(roles.join(" · "))}</span></li>`;
+      const name = m.link
+        ? `<a href="${esc(m.link)}">${esc(m.name)}</a>`
+        : esc(m.name);
+      const referral = m.referralCode
+        ? `<span class="referral">${esc(t.referralCodeLabel)} ${esc(m.referralCode)}</span>`
+        : "";
+      return `<li><strong>${name}</strong><span class="role">${esc(roles.join(" · "))}</span>${referral}</li>`;
     })
     .join("");
   return `<section class="card team"><h2>${esc(t.teamHeading)}</h2><ul>${items}</ul></section>`;

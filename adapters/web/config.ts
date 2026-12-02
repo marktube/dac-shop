@@ -9,11 +9,15 @@ import type { ShopDb } from "./db.ts";
 import type { ShopLimits } from "./index.ts";
 
 /** One public team member (M2.2; multi-role since M2.5): name as given,
- *  roles in both languages, in display order. */
+ *  roles in both languages, in display order. An optional link wraps
+ *  the name (M2.6) and an optional referral code is shown under the
+ *  roles; both are absent for every member except Muse. */
 export interface TeamMember {
   name: string;
   roles: string[];
   rolesEn: string[];
+  link?: string;
+  referralCode?: string;
 }
 
 export interface ShopConfig {
@@ -155,7 +159,15 @@ function parseTeam(raw: string | null): TeamMember[] {
       const rolesEn =
         asRoles(m["roles_en"]) ??
         (typeof m["role_en"] === "string" && m["role_en"] !== "" ? [m["role_en"]] : roles);
-      out.push({ name, roles, rolesEn });
+      // M2.6: optional link + referral code (Muse only). A link must be
+      // an https URL; anything else is dropped rather than rendered.
+      const link =
+        typeof m["link"] === "string" && m["link"].startsWith("https://") ? m["link"] : undefined;
+      const referralCode =
+        typeof m["referral_code"] === "string" && m["referral_code"] !== ""
+          ? m["referral_code"]
+          : undefined;
+      out.push({ name, roles, rolesEn, link, referralCode });
     }
     return out;
   } catch {
