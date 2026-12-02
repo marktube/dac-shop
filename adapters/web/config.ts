@@ -13,8 +13,6 @@ export interface TeamMember {
   name: string;
   role: string;
   roleEn: string;
-  /** Alias shown in parentheses, e.g. 刘彦超（初号机）; kept as-is in both languages. */
-  note?: string;
 }
 
 export interface ShopConfig {
@@ -142,12 +140,10 @@ function parseTeam(raw: string | null): TeamMember[] {
       const role = m["role"];
       if (typeof name !== "string" || name === "" || typeof role !== "string" || role === "") continue;
       const roleEn = m["role_en"];
-      const note = m["note"];
       out.push({
         name,
         role,
         roleEn: typeof roleEn === "string" && roleEn !== "" ? roleEn : role,
-        note: typeof note === "string" && note !== "" ? note : undefined,
       });
     }
     return out;

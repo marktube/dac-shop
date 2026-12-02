@@ -35,7 +35,6 @@ export interface SeedTeamMember {
   name: string;
   role: string;
   role_en?: string;
-  note?: string;
 }
 
 export interface SeedBrandFile {

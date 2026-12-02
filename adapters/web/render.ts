@@ -178,10 +178,14 @@ const CSS = [
   ".lang-toggle{position:fixed;top:10px;right:12px;z-index:50;background:#fff;border:1px solid #ddd;border-radius:16px;padding:5px 12px;font-size:13px;text-decoration:none;color:#8a5a2b;box-shadow:0 1px 4px rgba(0,0,0,.08)}",
   ".intro p{font-size:15px;line-height:1.7;color:#444;margin:8px 0}",
   ".intro .meta{font-size:13px;color:#777}",
-  ".team ul{list-style:none;padding:0;margin:4px 0}",
-  ".team li{padding:7px 0;border-bottom:1px dashed #eee;font-size:15px}",
-  ".team li:last-child{border-bottom:0}",
-  ".team .role{color:#888;font-size:14px}",
+  // ---- Team section (M2.2, redesigned M2.4): name large on its own
+  // line, role small and muted below it; two-column grid on wider
+  // screens, single column with hairline separators on phones. ----
+  ".team h2{margin:0 0 6px;font-size:19px}",
+  ".team ul{list-style:none;padding:0;margin:6px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 28px}",
+  ".team li{padding:12px 0}",
+  ".team li strong{display:block;font-size:17px;line-height:1.35}",
+  ".team .role{display:block;color:#888;font-size:13px;margin-top:3px}",
   // ---- Single-screen showcase (M2.3, SEM-style /) ----
   "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
   ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:#faf7f2}",
@@ -190,10 +194,12 @@ const CSS = [
   ".showcase-brand{line-height:1.25;text-decoration:none;color:inherit;flex:none}",
   ".showcase-brand .name{font-size:18px;font-weight:800;display:block}",
   ".showcase-brand .name-en{font-size:11px;opacity:.85;display:block}",
-  ".showcase-nav{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-content:flex-end}",
+  ".showcase-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}",
   ".showcase-nav button,.showcase-nav a.nav-link{background:none;border:0;color:inherit;font:inherit;font-size:15px;padding:8px 9px;cursor:pointer;border-radius:8px;text-decoration:none;white-space:nowrap}",
   ".showcase-nav button.active{font-weight:800;text-decoration:underline;text-underline-offset:4px}",
-  ".showcase-nav a.order-cta{background:#8a5a2b;color:#fff;border-radius:16px;padding:8px 14px;font-weight:700;text-shadow:none}",
+  // M2.4: the order CTA sits 14px clear of the language toggle
+  // (6px flex gap + 14px margin = 20px between the two buttons).
+  ".showcase-nav a.order-cta{background:#8a5a2b;color:#fff;border-radius:16px;padding:8px 14px;font-weight:700;text-shadow:none;margin-right:14px}",
   ".showcase-nav a.lang{border:1px solid currentColor;border-radius:14px;padding:4px 10px;font-size:13px}",
   ".showcase-view{position:absolute;inset:0}",
   ".showcase-view[hidden]{display:none}",
@@ -213,11 +219,23 @@ const CSS = [
   ".view-panel .inner{max-width:640px;margin:0 auto}",
   ".view-panel h2{margin:0 0 12px;font-size:20px}",
   ".menu-row{display:flex;gap:12px;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:12px;margin:10px 0}",
+  ".menu-row>div{min-width:0}",
   ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:none}",
   ".menu-row h3{margin:0 0 2px;font-size:16px}",
   ".menu-row .sub{color:#999;font-size:12px}",
   ".menu-row .desc{color:#666;font-size:13px;line-height:1.5;margin:4px 0}",
-  "@media (max-width:560px){.showcase-header{padding:8px 10px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 6px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}}",
+  // ---- Responsive (M2.4) ----
+  // Phone: the header wraps to two rows (brand on top, nav below on its
+  // own row, left-aligned); the panel's top padding (112px) clears the
+  // taller two-row header. The team grid collapses to one column with
+  // hairline separators. Nothing here has a fixed width that can force
+  // horizontal overflow at 360px.
+  "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid #f0e8dc}.team li:last-child{border-bottom:0}}",
+  // Narrow phone: smaller drink thumbnails so the row text keeps room.
+  "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
+  // Desktop: roomier header, hero copy centred in a max-width column so
+  // it never spans the full width, wider panel content.
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-copy{max-width:760px;margin:0 auto}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
@@ -257,14 +275,16 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
   return parts.join("\n");
 }
 
-/** Team section (M2.2, full page only): names as given, roles translated. */
+/** Team section (M2.2, layout redesigned M2.4): name and role are
+ *  stacked blocks — the name large, the role small and muted below it.
+ *  No alias/note is ever rendered (the 初号机 parenthetical was removed
+ *  from the team data in M2.4). */
 function teamHtml(config: ShopConfig, lang: Lang): string {
   const t = ui(lang);
   const items = config.team
     .map((m) => {
-      const name = m.note ? `${m.name}（${m.note}）` : m.name;
       const role = lang === "en" ? m.roleEn : m.role;
-      return `<li><strong>${esc(name)}</strong> <span class="role">— ${esc(role)}</span></li>`;
+      return `<li><strong>${esc(m.name)}</strong><span class="role">${esc(role)}</span></li>`;
     })
     .join("");
   return `<section class="card team"><h2>${esc(t.teamHeading)}</h2><ul>${items}</ul></section>`;
@@ -286,7 +306,9 @@ function menuDisplayHtml(config: ShopConfig, products: readonly DisplayProduct[]
         .map((p) => {
           const soldOut = p.available === 0;
           const displayName = lang === "en" && p.name_en ? p.name_en : p.name;
-          const secondaryName = lang === "en" && p.name_en ? p.name : p.name_en;
+          // M2.4: on the English page the grey secondary (Chinese) name is
+          // gone; on the Chinese page the grey English name stays.
+          const secondaryName = lang === "en" ? null : p.name_en;
           // M2.3: English badge/tags/description on ?lang=en, Chinese fallback.
           const badge = lang === "en" ? (p.badge_en ?? p.badge) : p.badge;
           const tags = lang === "en" && p.tags_en.length > 0 ? p.tags_en : p.tags;
@@ -426,7 +448,9 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
   const t = ui(lang);
   const soldOut = p.available === 0;
   const displayName = lang === "en" && p.name_en ? p.name_en : p.name;
-  const secondaryName = lang === "en" && p.name_en ? p.name : p.name_en;
+  // M2.4: on the English page the grey secondary (Chinese) name is gone;
+  // on the Chinese page the grey English name stays.
+  const secondaryName = lang === "en" ? null : p.name_en;
   // M2.3: English badge/tags/description on ?lang=en, Chinese fallback.
   const badge = lang === "en" ? (p.badge_en ?? p.badge) : p.badge;
   const tags = lang === "en" && p.tags_en.length > 0 ? p.tags_en : p.tags;

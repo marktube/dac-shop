@@ -91,7 +91,7 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   // 刘彦超 (chairman + barista) holds two roles; 陈业昕 only one now (intern).
   assert.ok((out.text.match(/刘彦超/g) ?? []).length >= 2, "刘彦超 appears twice");
   assert.equal((out.text.match(/陈业昕/g) ?? []).length, 1, "陈业昕 appears once (intern only)");
-  assert.ok(out.text.includes("刘彦超（初号机）"), "chairman alias shown");
+  assert.ok(!out.text.includes("初号机"), "no 初号机 alias on the team page (M2.4)");
   // Menu view is present (read-only display): names, prices, descriptions.
   assert.ok(out.text.includes("浅烘瑰夏气泡冰美式"), "drink name in the menu view");
   assert.ok(out.text.includes("¥18.00"), "drink price in the menu view");
@@ -340,4 +340,66 @@ test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", as
   assert.ok(out.text.includes("这是一杯没有英文描述的测试饮品。"), "Chinese description used as fallback");
   assert.ok(out.text.includes("花果香"), "Chinese tag used as fallback");
   assert.ok(out.text.includes("招牌款"), "Chinese badge used as fallback");
+});
+
+test("i18n: ?lang=en shows no grey Chinese drink name (M2.4)", async () => {
+  const db = seedDb();
+  // All 9 Chinese drink names, exactly as in menu.json.
+  const zhNames = [
+    "浅烘瑰夏气泡冰美式", "中烘瑰夏 Dirty", "瑰夏村庄拿铁",
+    "白花柑橘瑰夏拿铁", "茶颜悦色联名限定款", "蓝瓶子灵感拿铁",
+    "% 联名拿铁", "橙 C 美式", "香蕉拿铁",
+  ];
+  for (const path of ["/?lang=en", "/order?lang=en"]) {
+    const out = await get(db, path);
+    assert.equal(out.status, 200, path);
+    // Strip <script> blocks: /order embeds the Chinese names in the
+    // menu-data JSON (cart fallback), which is data, not visible text.
+    const visible = out.text.replace(/<script[\s\S]*?<\/script>/g, "");
+    for (const name of zhNames) {
+      assert.ok(!visible.includes(name), `${path}: Chinese drink name leaked: ${name}`);
+    }
+    assert.ok(visible.includes("Geisha Village Latte"), `${path}: English drink name shown`);
+  }
+  // The Chinese page keeps the grey English name under the Chinese name.
+  const zh = await get(db, "/");
+  assert.ok(
+    zh.text.includes("Light-Roast Geisha Sparkling Iced Americano"),
+    "zh showcase keeps the English secondary name",
+  );
+  const zhOrder = await get(db, "/order");
+  assert.ok(
+    zhOrder.text.includes("Light-Roast Geisha Sparkling Iced Americano"),
+    "zh order page keeps the English secondary name",
+  );
+});
+
+test("team: no 初号机 alias; name and role are separate blocks (M2.4)", async () => {
+  const db = seedDb();
+  const out = await get(db, "/?view=team");
+  assert.equal(out.status, 200);
+  assert.ok(!out.text.includes("初号机"), "no 初号机 alias anywhere");
+  assert.ok(!out.text.includes("刘彦超（"), "no parenthetical alias on the chairman");
+  // Name and role are stacked blocks, not "name — role" inline.
+  assert.ok(out.text.includes("<strong>刘彦超</strong>"), "chairman name in its own block");
+  assert.ok(out.text.includes('<span class="role">董事长</span>'), "role in its own block");
+  const en = await get(db, "/?view=team&lang=en");
+  assert.equal(en.status, 200);
+  assert.ok(en.text.includes('<span class="role">Chairman</span>'), "English role in its own block");
+  assert.ok(!en.text.includes("初号机"), "no alias on the English team page either");
+});
+
+test("responsive: showcase CSS has mobile + desktop breakpoints and nav spacing (M2.4)", async () => {
+  const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
+  assert.ok(src.includes("@media (max-width:560px)"), "mobile breakpoint");
+  assert.ok(src.includes("@media (max-width:400px)"), "narrow-phone breakpoint");
+  assert.ok(src.includes("@media (min-width:900px)"), "desktop breakpoint");
+  assert.ok(src.includes("flex-wrap:wrap"), "header wraps on mobile");
+  assert.ok(src.includes("padding-top:112px"), "panel clears the two-row mobile header");
+  assert.ok(src.includes(".menu-row>div{min-width:0}"), "menu rows shrink without overflow");
+  assert.ok(src.includes("grid-template-columns:1fr 1fr"), "team is a two-column grid");
+  // Nav spacing: 6px flex gap + 14px margin on the order CTA = 20px
+  // between "去点单" and the language toggle.
+  assert.ok(src.includes(".showcase-nav{display:flex;align-items:center;gap:6px"), "nav gap");
+  assert.ok(src.includes("margin-right:14px"), "order CTA spaced from the lang toggle");
 });

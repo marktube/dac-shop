@@ -129,6 +129,8 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(team.find((m) => m.role === "咖啡豆供应商")?.name, "杨扬");
   assert.ok(!team.some((m) => m.role === "技术总监"), "no CTO role on the public page");
   assert.ok(!team.some((m) => m.role.includes("师傅")), "no 师傅 suffix on the latte-artist title");
+  // M2.4: the 初号机 alias is gone from the seed team entirely.
+  assert.ok(!team.some((m) => "note" in m), "no alias note in the seed team");
   // Nulls are skipped: no limits keys (Q8 undecided).
   assert.ok(!("limits.max_open_orders" in settings));
 });
