@@ -1,11 +1,21 @@
 // WeChat Official Account safe-mode crypto (DESIGN.md §4.1).
-// Pure functions over node:crypto — no D1, no env reads, unit-testable.
+// Pure functions — no D1, no env reads, unit-testable.
 // WeChat's safe mode uses AES-256-CBC with PKCS#7 padding on a 32-byte
-// block; WebCrypto only accepts 16-byte-block padding, so node:crypto
-// (nodejs_compat, already in wrangler.toml) with auto-padding OFF is
-// required, and all 32 pad lengths are covered by tests.
+// block; WebCrypto only accepts 16-byte-block padding, and workerd's
+// node:crypto does not implement createDecipheriv ("[unenv]
+// crypto.createDecipheriv is not implemented yet!", observed live
+// 2026-12-02), so AES runs on the pure-TypeScript implementation in
+// ./aes.ts. SHA-1 (signatures) and random bytes use node:crypto /
+// WebCrypto primitives that DO work in the Workers runtime (GET
+// verification passes there).
 
-import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { cbcDecrypt, cbcEncrypt } from "./aes.ts";
+
+/** 16 random bytes via WebCrypto (works in the Workers runtime). */
+function randomPrefix(): Buffer {
+  return Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(16)));
+}
 
 /** SHA-1 hex digest (WeChat signatures are SHA-1). */
 export function sha1Hex(value: string): string {
@@ -48,10 +58,11 @@ const BLOCK = 32;
  */
 export function decryptWechatMessage(encryptB64: string, key: Buffer): { xml: string; appid: string } {
   const iv = key.subarray(0, 16);
-  const decipher = createDecipheriv("aes-256-cbc", key, iv);
-  decipher.setAutoPadding(false);
   const ciphertext = Buffer.from(encryptB64, "base64");
-  const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  if (ciphertext.length === 0 || ciphertext.length % 16 !== 0) {
+    throw new Error("Ciphertext length is not a multiple of 16 bytes");
+  }
+  const plain = Buffer.from(cbcDecrypt(new Uint8Array(key), new Uint8Array(iv), new Uint8Array(ciphertext)));
   if (plain.length < 20 + 1) {
     throw new Error("Decrypted message is too short");
   }
@@ -83,7 +94,7 @@ export function decryptWechatMessage(encryptB64: string, key: Buffer): { xml: st
  * the reply, it never compares ciphertexts.
  */
 export function encryptWechatMessage(xml: string, appid: string, key: Buffer): string {
-  const random = randomBytes(16);
+  const random = randomPrefix();
   const xmlBuf = Buffer.from(xml, "utf8");
   const appidBuf = Buffer.from(appid, "utf8");
   const lenBuf = Buffer.alloc(4);
@@ -92,9 +103,12 @@ export function encryptWechatMessage(xml: string, appid: string, key: Buffer): s
   const padLen = BLOCK - (body.length % BLOCK);
   const pad = Buffer.alloc(padLen, padLen);
   const iv = key.subarray(0, 16);
-  const cipher = createCipheriv("aes-256-cbc", key, iv);
-  cipher.setAutoPadding(false);
-  return Buffer.concat([cipher.update(Buffer.concat([body, pad])), cipher.final()]).toString("base64");
+  const encrypted = cbcEncrypt(
+    new Uint8Array(key),
+    new Uint8Array(iv),
+    new Uint8Array(Buffer.concat([body, pad])),
+  );
+  return Buffer.from(encrypted).toString("base64");
 }
 
 /** Builds the passive-reply envelope WeChat expects in safe mode. */

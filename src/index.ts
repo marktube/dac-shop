@@ -16,11 +16,6 @@ import {
   handleWechatRequest,
   type WechatEnv,
 } from "../adapters/wechat/index.ts";
-import {
-  decodeAesKey,
-  decryptWechatMessage,
-  parseEncryptEnvelope,
-} from "../adapters/wechat/crypto.ts";
 import { D1ShopDb, type D1Like } from "../adapters/web/db.ts";
 import { APP_VERSION } from "./version.ts";
 
@@ -50,25 +45,6 @@ export default {
   async fetch(request: Request, env: ShopEnv): Promise<Response> {
     const db = new D1ShopDb(env.DB as D1Like);
     const url = new URL(request.url);
-    // TEMPORARY diagnostic (2026-12-02): decrypts a supplied ciphertext
-    // with the live key and returns the result, to isolate whether the
-    // live decrypt itself is broken. Remove after use.
-    if (url.pathname === "/__debug-decrypt" && request.method === "POST") {
-      const raw = await request.text();
-      const encrypt = parseEncryptEnvelope(raw) ?? raw.trim();
-      try {
-        const key = decodeAesKey(env.WECHAT_ENCODING_AES_KEY ?? "");
-        const out = decryptWechatMessage(encrypt, key);
-        return new Response(
-          JSON.stringify({ ok: true, xml: out.xml.slice(0, 300), appid: out.appid }),
-          { headers: { "content-type": "application/json" } },
-        );
-      } catch (e) {
-        return new Response(JSON.stringify({ ok: false, error: String(e) }), {
-          headers: { "content-type": "application/json" },
-        });
-      }
-    }
     if (url.pathname === "/wechat") {
       const wechatEnv: WechatEnv = {
         token: env.WECHAT_TOKEN,

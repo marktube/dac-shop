@@ -6,8 +6,6 @@
 // All checks run BEFORE any write; a WeChat retry replays the stored
 // reply (same plaintext, freshly re-encrypted), never a new row.
 
-import { randomBytes } from "node:crypto";
-
 import { clientIp } from "../web/auth.ts";
 import { loadShopConfig, DEFAULT_CONFIG, type ShopConfig } from "../web/config.ts";
 import {
@@ -110,6 +108,11 @@ export function dedupKeyFor(message: ParsedWechatMessage): string {
     `evt:${message.fromUserName}:${message.createTime}:${message.event ?? ""}:` +
     `${message.eventKey ?? ""}`
   );
+}
+
+/** Hex string of n random bytes, via WebCrypto (works in the Workers runtime). */
+function randomHex(n: number): string {
+  return Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(n))).toString("hex");
 }
 
 /** Short commands answered synchronously (exact match after normalising). */
@@ -263,7 +266,7 @@ function planReply(
     expires_at: nowMs + ANSWER_TTL_MS,
   };
   const task: AiTaskInput = {
-    task_id: randomBytes(16).toString("hex"),
+    task_id: randomHex(16),
     openid_hash: openidHash,
     question,
     answer_id: tokenHash,
@@ -283,7 +286,7 @@ function encryptReply(
   key: Buffer,
   timestampSeconds: number,
 ): Response {
-  const nonce = randomBytes(8).toString("hex");
+  const nonce = randomHex(8);
   const encrypt = encryptWechatMessage(replyBody, env.appid as string, key);
   const msgSignature = computeWechatSignature([
     env.token as string,
