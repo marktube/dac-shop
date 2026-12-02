@@ -718,10 +718,18 @@ export class D1ShopDb implements ShopDb {
         `Order ${order_uuid} pay_status is ${order.pay_status}, not unpaid`,
       );
     }
+    // M2.1.4: payment can only be confirmed while the order is still
+    // created. Without this, a confirm-pay click racing a cancel could
+    // mark a cancelled order as paid.
+    if (order.order_status !== "created") {
+      throw new PayStatusError(
+        `Order ${order_uuid} is ${order.order_status}, payment can only be confirmed while created`,
+      );
+    }
     const updated = await this.db
       .prepare(
         "UPDATE orders SET pay_status = 'confirmed', updated_at = ? " +
-          "WHERE order_uuid = ? AND pay_status = 'unpaid'",
+          "WHERE order_uuid = ? AND pay_status = 'unpaid' AND order_status = 'created'",
       )
       .bind(nowMs, order_uuid)
       .run();
@@ -1284,6 +1292,12 @@ export class MemoryShopDb implements ShopDb {
     if (order.pay_status !== "unpaid") {
       throw new PayStatusError(
         `Order ${order_uuid} pay_status is ${order.pay_status}, not unpaid`,
+      );
+    }
+    // M2.1.4: see the D1 implementation — created-only.
+    if (order.order_status !== "created") {
+      throw new PayStatusError(
+        `Order ${order_uuid} is ${order.order_status}, payment can only be confirmed while created`,
       );
     }
     order.pay_status = "confirmed";
