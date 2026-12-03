@@ -28,11 +28,23 @@ use exactly these IDs):**
 
 | Role | Model | Why |
 | --- | --- | --- |
-| Primary | `@cf/qwen/qwen3.8-27b` | Qwen, strongest in Chinese for this Chinese coffee shop |
-| Fallback | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Large instruct model, one retry on primary failure |
+| Primary | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Returns a top-level `response` with real Chinese text, finish "stop" — verified by a live inference call |
+| Fallback | `@cf/mistralai/mistral-small-3.1-24b-instruct` | Same shape, real Chinese text, finish "stop" — verified by a live inference call |
 
-`@cf/deepseek-ai/deepseek-v4.1-flash-1017` is deliberately NOT used as
-primary or fallback — the user flagged it timed out twice on NVIDIA NIM.
+Deliberately NOT used (all verified live, not just by the catalog):
+- `@cf/qwen/qwen3.8-27b` — a reasoning model: it spends its tokens on
+  a `reasoning` trace, returns empty `content` and no top-level
+  `response`, so every call would fail over to the fallback. (It was
+  the first primary; swapped out after the live smoke test.)
+- `@cf/deepseek-ai/deepseek-v4.1-flash-1017` — the user flagged it timed
+  out twice on NVIDIA NIM.
+- `@cf/zai-org/glm-4.7-flash` — returned an empty response (finish
+  "length", no content) in a live smoke test.
+
+A model only counts when a live inference call returns real text —
+being listed in the catalog is not enough. The extractor also accepts
+the OpenAI-style `{ choices: [{ message: { content } }] }` shape as a
+fallback, so a future model that returns only that shape still works.
 
 Provider and model IDs are settings (`ai.provider`, `ai.text_model`,
 `ai.fallback_model`) with the above as defaults, so a future swap is a
@@ -131,8 +143,8 @@ name anywhere in code (the leak check enforces it).
 | --- | --- | --- |
 | `ai.enabled` | `1` | Kill switch; `"0"` pauses AI answers |
 | `ai.provider` | `workers-ai` | Provider key |
-| `ai.text_model` | `@cf/qwen/qwen3.8-27b` | Primary model |
-| `ai.fallback_model` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Fallback model |
+| `ai.text_model` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Primary model |
+| `ai.fallback_model` | `@cf/mistralai/mistral-small-3.1-24b-instruct` | Fallback model |
 | `ai.per_sender_daily_cap` | `10` | AI answers per sender per shop day |
 | `ai.daily_cap` | `100` | AI answers shop-wide per shop day |
 | `ai.max_retries_per_answer` | `2` | Retries per failed answer |

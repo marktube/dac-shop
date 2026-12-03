@@ -62,8 +62,8 @@ export const DEFAULT_AI_SYSTEM_PROMPT =
 export const DEFAULT_AI_CONFIG: AiConfig = {
   enabled: true,
   provider: "workers-ai",
-  textModel: "@cf/qwen/qwen3.8-27b",
-  fallbackModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  textModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  fallbackModel: "@cf/mistralai/mistral-small-3.1-24b-instruct",
   systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
   perSenderDailyCap: 10,
   dailyCap: 100,

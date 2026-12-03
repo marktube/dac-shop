@@ -338,8 +338,32 @@ test("m6: provider factory — null binding or a non-workers-ai provider yields 
     null,
   );
   assert.ok(providerFromBinding(okBinding("x"), DEFAULT_AI_CONFIG) instanceof WorkersAiProvider);
-  assert.equal(WORKERS_AI_PRIMARY_MODEL, "@cf/qwen/qwen3.8-27b");
-  assert.equal(WORKERS_AI_FALLBACK_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  // Model IDs are verified live (real inference, not just the catalog):
+  // Llama 3.3 70B returns a top-level `response` with real Chinese text;
+  // Mistral Small 3.1 does the same. Qwen3.8-27b is a reasoning model
+  // (empty content, reasoning-only) and GLM 4.7 Flash returned nothing,
+  // so neither is used.
+  assert.equal(WORKERS_AI_PRIMARY_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  assert.equal(WORKERS_AI_FALLBACK_MODEL, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+});
+
+test("m6: extractWorkersAiText — accepts the OpenAI-style choices shape and rejects reasoning-only replies", async () => {
+  const { extractWorkersAiText } = await import("../adapters/ai/workersai.ts");
+  // Top-level `response` wins when present.
+  assert.equal(extractWorkersAiText({ response: "  hello  " }), "hello");
+  // Some models return only the chat-completion shape.
+  assert.equal(
+    extractWorkersAiText({ choices: [{ message: { content: "  hi there  ", reasoning: "thinking…" } }] }),
+    "hi there",
+  );
+  // A reasoning-only reply (empty content, reasoning trace present) is a
+  // failure, not an answer — this is what Qwen3.8-27b returned live.
+  assert.throws(
+    () => extractWorkersAiText({ choices: [{ message: { content: "\n\n", reasoning: "long trace…" } }] }),
+    /empty response/,
+  );
+  assert.throws(() => extractWorkersAiText({ response: "   " }), /empty response/);
+  assert.throws(() => extractWorkersAiText({ choices: [] }), /empty response/);
 });
 
 // --- Prompt rendering -----------------------------------------------------

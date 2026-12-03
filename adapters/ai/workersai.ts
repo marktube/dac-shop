@@ -5,21 +5,30 @@
 // OpenAI-compatible provider can slot in beside it with the same
 // generateText() contract.
 //
-// Model IDs (verified against the live Workers AI catalog 2026-12-03):
-//   primary  @cf/qwen/qwen3.8-27b — Qwen, strongest in Chinese for a
-//            Chinese-language shop
-//   fallback @cf/meta/llama-3.3-70b-instruct-fp8-fast
-// Deliberately NOT used: @cf/deepseek-ai/deepseek-v4.1-flash-1017 — it
-// timed out twice on the owner's NIM setup, so it is neither primary
-// nor fallback. Model IDs are settings (`ai.text_model` /
-// `ai.fallback_model`); these constants are only the defaults.
+// Model IDs (verified live against the Workers AI catalog AND by real
+// inference calls on 2026-12-03 — a model only counts when it returns
+// real text, not just when it is listed):
+//   primary  @cf/meta/llama-3.3-70b-instruct-fp8-fast — returns a
+//            top-level `response` with real Chinese text, finish "stop"
+//   fallback @cf/mistralai/mistral-small-3.1-24b-instruct — same shape,
+//            real Chinese text, finish "stop"
+// Deliberately NOT used:
+//   @cf/qwen/qwen3.8-27b — a reasoning model: it spends its tokens on
+//     a `reasoning` trace, returns empty `content` and no top-level
+//     `response`, so every call would fail over to the fallback.
+//   @cf/deepseek-ai/deepseek-v4.1-flash-1017 — timed out twice on the
+//     owner's NIM setup, so it is neither primary nor fallback.
+//   @cf/zai-org/glm-4.7-flash — returned an empty response (finish
+//     "length", no content) in a live smoke test.
+// Model IDs are settings (`ai.text_model` / `ai.fallback_model`);
+// these constants are only the defaults.
 
 import type { AiConfig } from "../web/config.ts";
 
 /** Primary text model (settings `ai.text_model` default). */
-export const WORKERS_AI_PRIMARY_MODEL = "@cf/qwen/qwen3.8-27b";
+export const WORKERS_AI_PRIMARY_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Fallback text model (settings `ai.fallback_model` default). */
-export const WORKERS_AI_FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const WORKERS_AI_FALLBACK_MODEL = "@cf/mistralai/mistral-small-3.1-24b-instruct";
 
 /** Inline attempt budget in the WeChat callback (DESIGN.md §4.2: "先
  *  inline 试约 3 秒"). The callback must answer WeChat within 5s. */
@@ -96,18 +105,30 @@ export interface AiProvider {
 }
 
 /** Extracts the text from a Workers AI chat response. Chat models
- *  answer `{ response: "..." }`; anything else (empty string, missing
- *  field, wrong shape) is a generation failure so the caller can fall
- *  back or retry instead of storing garbage. */
+ *  answer `{ response: "..." }`; some also (or instead) return the
+ *  OpenAI-style `{ choices: [{ message: { content: "..." } }] }`
+ *  shape. Either counts — but an empty string, a missing field, or a
+ *  `reasoning`-only reply (a reasoning model that never produced an
+ *  answer) is a generation failure, so the caller can fall back or
+ *  retry instead of storing garbage. */
 export function extractWorkersAiText(raw: unknown): string {
   if (typeof raw !== "object" || raw === null) {
     throw new Error("Workers AI returned a non-object response");
   }
-  const response = (raw as Record<string, unknown>)["response"];
-  if (typeof response !== "string" || response.trim() === "") {
-    throw new Error("Workers AI returned an empty response");
+  const obj = raw as Record<string, unknown>;
+  const response = obj["response"];
+  if (typeof response === "string" && response.trim() !== "") {
+    return response.trim();
   }
-  return response.trim();
+  const choices = obj["choices"];
+  if (Array.isArray(choices) && choices.length > 0) {
+    const message = (choices[0] as Record<string, unknown> | null)?.["message"];
+    const content = (message as Record<string, unknown> | null)?.["content"];
+    if (typeof content === "string" && content.trim() !== "") {
+      return content.trim();
+    }
+  }
+  throw new Error("Workers AI returned an empty response");
 }
 
 /** Workers AI implementation of AiProvider. One generateText() call
