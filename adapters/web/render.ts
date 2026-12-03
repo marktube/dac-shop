@@ -211,6 +211,7 @@ const CSS = [
   ".showcase-view{position:absolute;inset:0}",
   ".showcase-view[hidden]{display:none}",
   ".hero-media{position:absolute;inset:0}",
+  ".hero-media picture{display:block;width:100%;height:100%}",
   ".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}",
   ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,#e8d5b5,#c89b6a 55%,#8a5a2b)}",
   ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.15) 22%,rgba(0,0,0,.28) 45%,rgba(0,0,0,.78) 100%)}",
@@ -472,7 +473,9 @@ export function renderShowcasePage(
     `<section class="showcase-view" id="view-intro"${view === "intro" ? "" : " hidden"}>` +
     `<div class="hero-media">` +
     (config.heroImageKey
-      ? `<img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
+      ? config.heroImageKeyDesktop
+        ? `<picture><source media="(min-width: 900px)" srcset="/assets/${esc(config.heroImageKeyDesktop)}"><img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}"></picture>`
+        : `<img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
       : `<div class="hero-fallback"></div>`) +
     `</div><div class="hero-scrim"></div>` +
     `<div class="hero-copy">` +

@@ -72,6 +72,9 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   }
   // Hero image from R2, with the intro overlaid on it.
   assert.ok(out.text.includes('src="/assets/images/882902a0ed6b-brand_img_03.webp"'), "hero image");
+  // M2.12: desktop gets the landscape hero via a <picture> source
+  // (>=900px); the portrait image stays the <img> fallback for mobile.
+  assert.ok(out.text.includes('<picture><source media="(min-width: 900px)" srcset="/assets/images/3877daa98b97-hero-landscape.webp">'), "desktop landscape hero source");
   assert.ok(out.text.includes("显著提神，P &lt; 0.01"), "tagline headline (HTML-escaped)");
   assert.ok(out.text.includes("菠萝 × 风筝"), "intro copy");
   assert.ok(out.text.includes("启迪科技大厦 16 楼"), "address");

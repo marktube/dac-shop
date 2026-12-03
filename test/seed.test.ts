@@ -126,6 +126,9 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
   assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
   assert.equal(settings["brand.hero_image_key"], "images/882902a0ed6b-brand_img_03.webp");
+  // M2.12: desktop (landscape) hero image — served on >=900px via a
+  // <picture> source; mobile keeps the portrait hero above.
+  assert.equal(settings["brand.hero_image_key_desktop"], "images/3877daa98b97-hero-landscape.webp");
   // M2.7: "萃取魔法" content keys (Flair Go photo + intro, draft text).
   assert.equal(settings["brand.magic_title"], "萃取魔法");
   assert.equal(settings["brand.magic_title_en"], "Extraction Magic");
@@ -190,7 +193,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 30); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3) + 5 magic keys (M2.7).
+  assert.equal(settingCount.n, 31); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3) + 5 magic keys (M2.7) + 1 desktop hero image key (M2.12).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };
