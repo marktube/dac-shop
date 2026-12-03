@@ -243,15 +243,17 @@ const CSS = [
   "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid #f0e8dc}.team li:last-child{border-bottom:0}}",
   // Narrow phone: smaller drink thumbnails so the row text keeps room.
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
-  // Desktop: roomier header, hero copy centred in a max-width column so
-  // it never spans the full width, wider panel content. M2.11: the hero
+  // Desktop: roomier header, hero copy left-anchored in a max-width column
+  // so it never spans the full width, wider panel content. M2.11: the hero
   // image is portrait (1122x1402, 4:5), so on a landscape desktop
   // viewport object-fit:cover with object-position:center crops the top
   // AND the bottom — the top half of the photo was invisible. Anchor
   // the image to the top on desktop so the top half shows (the bottom
   // is behind the dark scrim + intro copy anyway). Mobile keeps center
-  // (a portrait viewport shows the full height).
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:760px;margin:0 auto}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
+  // (a portrait viewport shows the full height). M2.13: the intro copy
+  // sits at the bottom-left (left:32px, aligned with the header brand)
+  // instead of centred — the centred column sat over the coffee cup.
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:760px;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {

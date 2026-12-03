@@ -531,3 +531,15 @@ test("hero: desktop anchors the portrait image to the top; copy text is readable
   assert.ok(!src.includes("rgba(0,0,0,0) 22%,rgba(0,0,0,0) 42%"), "no transparent middle band in the scrim");
   assert.ok(src.includes("rgba(0,0,0,.65),rgba(0,0,0,.25) 70%"), "header gradient is deeper");
 });
+
+test("hero: desktop intro copy sits at the bottom-left, not centred (M2.13)", async () => {
+  const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
+  // The centred 760px column sat over the coffee cup on the landscape
+  // desktop hero. On desktop the copy is now anchored to the bottom-left
+  // (left:32px, aligned with the header brand), same width, no auto margin.
+  const desktop = src.split("@media (min-width:900px)")[1];
+  assert.ok(desktop.includes(".hero-copy{max-width:760px;left:32px;right:auto;margin:0}"), "desktop hero copy is bottom-left");
+  assert.ok(!desktop.includes(".hero-copy{max-width:760px;margin:0 auto}"), "desktop hero copy is no longer centred");
+  // Mobile is untouched: the copy still spans the full width at the bottom.
+  assert.ok(src.includes(".hero-copy{position:absolute;left:0;right:0;bottom:0"), "mobile hero copy still spans the bottom");
+});
