@@ -1,0 +1,1 @@
+{"bin":{"create-dac-shop":"./src/index.ts"},"description":"Interactive installer for dac-shop — edge-first shop framework for solo shop owners. Runs the install wizard (DESIGN.md §10.1).","engines":{"node":">=24"},"license":"Apache-2.0","name":"@marktube/create-dac-shop","private":false,"type":"module","version":"0.1.0"}

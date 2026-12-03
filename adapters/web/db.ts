@@ -78,6 +78,10 @@ export interface ProductRow {
   option_groups: string;
   image_key: string | null;
   available: number;
+  /** M8 (FIX B): 1 = on sale (shown on customer surfaces), 0 = delisted
+   *  (hidden from menu / order pages, visible only in /admin). Distinct
+   *  from available (sold-out still shows, greyed). */
+  listed: number;
   sort_order: number;
 }
 
@@ -156,6 +160,10 @@ export interface ShopDb {
   setSetting(key: string, value: string): Promise<void>;
   listSettings(): Promise<Record<string, string>>;
   listProducts(): Promise<ProductRow[]>;
+  /** Storefront query (M8 FIX B): only listed = 1 products — what
+   *  GET /api/menu, the order page, the showcase menu view and the AI
+   *  menu text see. The admin list (listProducts) returns everything. */
+  listListedProducts(): Promise<ProductRow[]>;
   getPickupCounter(order_date: string): Promise<number>;
   getOrderByUuid(order_uuid: string): Promise<OrderRow | null>;
   getOrderByTokenHash(token_hash: string): Promise<OrderRow | null>;
@@ -198,6 +206,9 @@ export interface ShopDb {
   ): Promise<OrderRow | null>;
   /** Sets a product's sold-out flag. Returns false when not found. */
   setProductAvailable(product_id: string, available: number, nowMs: number): Promise<boolean>;
+  /** Sets a product's listed flag (M8 FIX B: 下架 / 上架). Returns false
+   *  when not found. */
+  setProductListed(product_id: string, listed: number, nowMs: number): Promise<boolean>;
   /** Inserts or fully replaces a product (validated by the caller with
    *  core/menu.ts validateProduct). Returns the stored row. */
   upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow>;
@@ -346,16 +357,17 @@ export interface ProductInput {
   option_groups: import("../../core/menu.ts").MenuOptionGroup[];
   image_key: string | null;
   available: number;
+  listed: number;
   sort_order: number;
 }
 
 export interface OrderListFilter {
-  status?: string;
-  order_date?: string;
+  status?: string | undefined;
+  order_date?: string | undefined;
   /** Substring match on the pickup number (e.g. "007"). */
-  pickupNo?: string;
+  pickupNo?: string | undefined;
   /** Epoch ms: only orders updated after this (for /admin polling). */
-  updatedSince?: number;
+  updatedSince?: number | undefined;
   limit: number;
   offset: number;
 }
@@ -435,7 +447,7 @@ function tzOffsetMs(timeZone: string, atMs: number): number {
 /** Epoch ms of 00:00 on the shop-local date containing `nowMs` (M6:
  *  the daily AI caps count answers created since this instant). */
 export function shopDayStartMs(nowMs: number, timeZone: string): number {
-  const [y, m, d] = shopDateString(nowMs, timeZone).split("-").map(Number);
+  const [y = 1970, m = 1, d = 1] = shopDateString(nowMs, timeZone).split("-").map(Number);
   const utcMidnight = Date.UTC(y, m - 1, d);
   return utcMidnight - tzOffsetMs(timeZone, utcMidnight);
 }
@@ -447,6 +459,12 @@ const ORDER_COLUMNS =
   "customer_name, contact, requested_at, requested_text, fulfillment_fields, " +
   "currency_unit, minor_unit, total_amount, pay_level, pay_status, " +
   "order_status, note, created_at, updated_at";
+
+/** Product columns, in ProductRow order — shared by listProducts and
+ *  listListedProducts so the two can never drift apart. */
+const PRODUCT_COLUMNS =
+  "product_id, name, name_en, price_amount, category, series, badge, tags, " +
+  "description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, sort_order";
 
 function rowToOrder(row: Record<string, unknown>, items: OrderItemRow[]): OrderRow {
   return {
@@ -501,9 +519,16 @@ export class D1ShopDb implements ShopDb {
   async listProducts(): Promise<ProductRow[]> {
     const { results } = await this.db
       .prepare(
-        "SELECT product_id, name, name_en, price_amount, category, series, badge, tags, " +
-          "description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order " +
-          "FROM products ORDER BY sort_order ASC, product_id ASC",
+        `SELECT ${PRODUCT_COLUMNS} FROM products ORDER BY sort_order ASC, product_id ASC`,
+      )
+      .all<ProductRow>();
+    return results;
+  }
+
+  async listListedProducts(): Promise<ProductRow[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${PRODUCT_COLUMNS} FROM products WHERE listed = 1 ORDER BY sort_order ASC, product_id ASC`,
       )
       .all<ProductRow>();
     return results;
@@ -842,19 +867,31 @@ export class D1ShopDb implements ShopDb {
     return (updated.meta?.changes ?? 0) > 0;
   }
 
+  async setProductListed(
+    product_id: string,
+    listed: number,
+    nowMs: number,
+  ): Promise<boolean> {
+    const updated = await this.db
+      .prepare("UPDATE products SET listed = ?, updated_at = ? WHERE product_id = ?")
+      .bind(listed, nowMs, product_id)
+      .run();
+    return (updated.meta?.changes ?? 0) > 0;
+  }
+
   async upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow> {
     await this.db
       .prepare(
         "INSERT INTO products (product_id, name, name_en, price_amount, category, " +
-          "series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, " +
-          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, " +
+          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, " +
           "name_en = excluded.name_en, price_amount = excluded.price_amount, " +
           "category = excluded.category, series = excluded.series, " +
           "badge = excluded.badge, tags = excluded.tags, " +
           "description = excluded.description, description_en = excluded.description_en, " +
           "tags_en = excluded.tags_en, badge_en = excluded.badge_en, option_groups = excluded.option_groups, " +
-          "image_key = excluded.image_key, available = excluded.available, " +
+          "image_key = excluded.image_key, available = excluded.available, listed = excluded.listed, " +
           "sort_order = excluded.sort_order, updated_at = excluded.updated_at",
       )
       .bind(
@@ -873,6 +910,7 @@ export class D1ShopDb implements ShopDb {
         JSON.stringify(product.option_groups),
         product.image_key,
         product.available,
+        product.listed,
         product.sort_order,
         nowMs,
       )
@@ -1339,6 +1377,10 @@ export class MemoryShopDb implements ShopDb {
     );
   }
 
+  async listListedProducts(): Promise<ProductRow[]> {
+    return (await this.listProducts()).filter((p) => p.listed === 1);
+  }
+
   async getPickupCounter(order_date: string): Promise<number> {
     return this.counters.get(order_date) ?? 0;
   }
@@ -1529,6 +1571,19 @@ export class MemoryShopDb implements ShopDb {
     return true;
   }
 
+  async setProductListed(
+    product_id: string,
+    listed: number,
+    nowMs: number,
+  ): Promise<boolean> {
+    const product = this.products.get(product_id);
+    if (!product) return false;
+    product.listed = listed;
+    this.products.set(product_id, product);
+    void nowMs;
+    return true;
+  }
+
   async upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow> {
     const row: ProductRow = {
       product_id: product.product_id,
@@ -1546,6 +1601,7 @@ export class MemoryShopDb implements ShopDb {
       option_groups: JSON.stringify(product.option_groups),
       image_key: product.image_key,
       available: product.available,
+      listed: product.listed,
       sort_order: product.sort_order,
     };
     this.products.set(product.product_id, row);

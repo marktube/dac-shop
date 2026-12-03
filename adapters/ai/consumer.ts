@@ -42,15 +42,15 @@ export interface QueueBatchLike<Body> {
 export interface AiConsumerDeps {
   db: ShopDb;
   /** Workers AI binding (production); null when unbound. */
-  aiBinding?: AiBindingLike | null;
+  aiBinding?: AiBindingLike | null | undefined;
   /** Ready provider (tests inject a stub); wins over aiBinding. */
-  aiProvider?: AiProvider | null;
+  aiProvider?: AiProvider | null | undefined;
   /** Clock override (tests). */
-  now?: () => number;
+  now?: (() => number) | undefined;
   /** Backoff delays before the 1st/2nd retry; tests pass [0, 0]. */
-  backoffMs?: number[];
+  backoffMs?: number[] | undefined;
   /** Per-attempt generation timeout; tests pass a small value. */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
 }
 
 const MAX_ANSWER_BODY_CHARS = 4_000;
@@ -70,7 +70,7 @@ export async function generateWithRetries(
   provider: AiProvider,
   system: string,
   question: string,
-  opts: { timeoutMs?: number; backoffMs?: number[] } = {},
+  opts: { timeoutMs?: number | undefined; backoffMs?: number[] | undefined } = {},
 ): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? AI_CONSUMER_TIMEOUT_MS;
   const backoffMs = opts.backoffMs ?? AI_CONSUMER_BACKOFF_MS;

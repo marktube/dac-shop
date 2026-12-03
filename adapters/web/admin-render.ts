@@ -10,6 +10,7 @@
 
 import { esc, ORDER_EVENT_LABELS, ORDER_STATUS_LABELS, PAY_STATUS_LABELS, pageShell } from "./render.ts";
 import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
+import { BRAND_SETTINGS_FIELDS } from "./brand-settings.ts";
 import type { ShopConfig } from "./config.ts";
 import type { OrderEventRow, OrderRow, ProductRow } from "./db.ts";
 
@@ -324,11 +325,15 @@ export function renderAdminMenu(
       })();
       const groupSummary = groups.map((g) => `${g.name}（${g.options.length} 项）`).join("、");
       return (
-        `<details class="product"><summary>${esc(p.name)} · ${esc(formatAmount(p.price_amount, ctx.config.currencyUnit, ctx.config.minorUnit))} · ${p.available === 1 ? "在售" : "售罄"}</summary>` +
+        `<details class="product"><summary>${esc(p.name)} · ${esc(formatAmount(p.price_amount, ctx.config.currencyUnit, ctx.config.minorUnit))} · ${p.listed === 0 ? "已下架" : p.available === 1 ? "在售" : "售罄"}</summary>` +
         `<form class="admin" data-product-form="${esc(p.product_id)}">` +
         `<label>品名 <input type="text" name="name" value="${esc(p.name)}" required maxlength="100"></label>` +
         `<label>英文名 <input type="text" name="name_en" value="${esc(p.name_en ?? "")}" maxlength="100"></label>` +
         `<label>价格（分，如 1800 = ¥18.00） <input type="number" name="price_amount" value="${p.price_amount}" min="0" required></label>` +
+        (p.image_key
+          ? `<p class="muted">当前图片：<a href="/assets/${esc(p.image_key)}" target="_blank" rel="noreferrer">${esc(p.image_key)}</a><br><img src="/assets/${esc(p.image_key)}" alt="${esc(p.name)}" style="max-width:120px;max-height:120px;border-radius:8px"></p>`
+          : "") +
+        `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB；不选则保持当前图片） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
         `<label>系列 <input type="text" name="series" value="${esc(p.series ?? "")}" maxlength="50"></label>` +
         `<label>分类 <input type="text" name="category" value="${esc(p.category ?? "")}" maxlength="50"></label>` +
         `<label>徽章 <input type="text" name="badge" value="${esc(p.badge ?? "")}" maxlength="50"></label>` +
@@ -337,7 +342,8 @@ export function renderAdminMenu(
         `<label>排序 <input type="number" name="sort_order" value="${p.sort_order}" required></label>` +
         `<label>选项组（JSON；改动前请先核对格式，见 M3 说明） <textarea name="option_groups">${esc(p.option_groups)}</textarea></label>` +
         `<div class="btn-row"><button class="btn" type="submit">保存</button>` +
-        `<button class="btn ${p.available === 1 ? "danger" : ""}" type="button" data-toggle="${esc(p.product_id)}" data-available="${p.available === 1 ? 0 : 1}">${p.available === 1 ? "设为售罄" : "恢复在售"}</button></div>` +
+        `<button class="btn ${p.available === 1 ? "danger" : ""}" type="button" data-toggle="${esc(p.product_id)}" data-available="${p.available === 1 ? 0 : 1}">${p.available === 1 ? "设为售罄" : "恢复在售"}</button>` +
+        `<button class="btn ${p.listed === 1 ? "danger" : ""}" type="button" data-listed="${esc(p.product_id)}" data-listed-value="${p.listed === 1 ? 0 : 1}">${p.listed === 1 ? "下架" : "上架"}</button></div>` +
         `<div class="error" data-form-error></div></form>` +
         (groupSummary ? `<p class="muted">选项：${esc(groupSummary)}</p>` : "") +
         `</details>`
@@ -350,11 +356,19 @@ export function renderAdminMenu(
     "function post(url,body){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
     "document.addEventListener('click',function(ev){",
     "  var t=ev.target;",
-    "  if(!t.hasAttribute('data-toggle')){return;}",
-    "  t.disabled=true;",
-    "  post('/api/admin/products/'+t.getAttribute('data-toggle')+'/available',{available:parseInt(t.getAttribute('data-available'),10)})",
-    "    .then(function(out){if(out.status===200){window.location.reload();return;}alert((out.data&&out.data.message)||'操作失败');t.disabled=false;})",
-    "    .catch(function(){alert('网络异常');t.disabled=false;});",
+    "  if(t.hasAttribute('data-toggle')){",
+    "    t.disabled=true;",
+    "    post('/api/admin/products/'+t.getAttribute('data-toggle')+'/available',{available:parseInt(t.getAttribute('data-available'),10)})",
+    "      .then(function(out){if(out.status===200){window.location.reload();return;}alert((out.data&&out.data.message)||'操作失败');t.disabled=false;})",
+    "      .catch(function(){alert('网络异常');t.disabled=false;});",
+    "    return;",
+    "  }",
+    "  if(t.hasAttribute('data-listed')){",
+    "    t.disabled=true;",
+    "    post('/api/admin/products/'+t.getAttribute('data-listed')+'/listed',{listed:parseInt(t.getAttribute('data-listed-value'),10)})",
+    "      .then(function(out){if(out.status===200){window.location.reload();return;}alert((out.data&&out.data.message)||'操作失败');t.disabled=false;})",
+    "      .catch(function(){alert('网络异常');t.disabled=false;});",
+    "  }",
     "});",
     "document.addEventListener('submit',function(ev){",
     "  var f=ev.target;",
@@ -363,7 +377,7 @@ export function renderAdminMenu(
     "  var err=f.querySelector('[data-form-error]');",
     "  var fd=new FormData(f);",
     "  var body={};",
-    "  fd.forEach(function(v,k){body[k]=v;});",
+    "  fd.forEach(function(v,k){if(k==='image_file'){return;}body[k]=v;});",
     "  body.price_amount=parseInt(body.price_amount,10);",
     "  body.sort_order=parseInt(body.sort_order,10);",
     "  body.tags=String(body.tags||'').split(/[,，]/).map(function(s){return s.trim();}).filter(Boolean);",
@@ -371,16 +385,29 @@ export function renderAdminMenu(
     "  var pid=f.getAttribute('data-product-form');",
     "  var url=pid?('/api/admin/products/'+pid):'/api/admin/products';",
     "  if(!pid){body.product_id=String(fd.get('product_id')||'').trim();body.available=1;}",
-    "  post(url,body).then(function(out){",
-    "    if(out.status===200||out.status===201){window.location.reload();return;}",
-    "    err.textContent=(out.data&&out.data.message)||'保存失败，请检查字段。';",
-    "  }).catch(function(){err.textContent='网络异常，请重试。';});",
+    "  function sendProduct(){",
+    "    post(url,body).then(function(out){",
+    "      if(out.status===200||out.status===201){window.location.reload();return;}",
+    "      err.textContent=(out.data&&out.data.message)||'保存失败，请检查字段。';",
+    "    }).catch(function(){err.textContent='网络异常，请重试。';});",
+    "  }",
+    "  var fileInput=f.querySelector('input[name=image_file]');",
+    "  var file=fileInput&&fileInput.files&&fileInput.files[0];",
+    "  if(!file){sendProduct();return;}",
+    "  var uf=new FormData();uf.append('file',file);",
+    "  fetch('/api/admin/upload-image',{method:'POST',credentials:'same-origin',headers:{'x-csrf-token':csrf},body:uf})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){",
+    "      if(out.status!==200){err.textContent=(out.data&&out.data.message)||'图片上传失败';return;}",
+    "      body.image_key=out.data.image_key;sendProduct();",
+    "    })",
+    "    .catch(function(){err.textContent='图片上传网络异常，请重试。';});",
     "});",
     "})();",
   ].join("\n");
   const body =
     `<h2>菜单</h2>` +
-    `<p class="muted">售罄开关立即生效（点单页置灰、下单拒绝）；改价只影响之后的新单，已下单按快照结算。选项组目前以 JSON 编辑，图形化编辑器以后再做。</p>` +
+    `<p class="muted">售罄开关立即生效（点单页置灰、下单拒绝）；下架后商品不在点单页出现，可随时上架恢复；改价只影响之后的新单，已下单按快照结算。选项组目前以 JSON 编辑，图形化编辑器以后再做。</p>` +
     rows +
     `<details class="product"><summary>＋ 新增商品</summary>` +
     `<form class="admin" id="add-form">` +
@@ -388,6 +415,7 @@ export function renderAdminMenu(
     `<label>品名 <input type="text" name="name" required maxlength="100"></label>` +
     `<label>英文名 <input type="text" name="name_en" maxlength="100"></label>` +
     `<label>价格（分） <input type="number" name="price_amount" min="0" required></label>` +
+    `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
     `<label>系列 <input type="text" name="series" maxlength="50"></label>` +
     `<label>分类 <input type="text" name="category" maxlength="50"></label>` +
     `<label>徽章 <input type="text" name="badge" maxlength="50"></label>` +
@@ -400,11 +428,12 @@ export function renderAdminMenu(
   return adminShell(ctx, "菜单", "menu", body, `<script>${js}</script>`);
 }
 
-/** Settings: read-only shop settings + editable limits / pause switch. */
+/** Settings: editable limits / pause switch + editable brand fields (M8),
+ *  plus the read-only table of every settings key. */
 export function renderAdminSettings(
   ctx: AdminPageContext,
   settings: Record<string, string>,
-  limits: { max_open_orders?: number; max_orders_per_min?: number },
+  limits: { max_open_orders?: number | undefined; max_orders_per_min?: number | undefined },
   paused: boolean,
 ): string {
   const rows = Object.entries(settings)
@@ -428,8 +457,31 @@ export function renderAdminSettings(
     "    .then(function(out){if(out.status===200){ok.textContent='已保存，正在刷新…';err.textContent='';setTimeout(function(){window.location.reload();},600);return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
     "    .catch(function(){err.textContent='网络异常，请重试。';});",
     "});",
+    // Brand form (M8): posts the settings keys directly; empty clears a field.
+    "var berr=document.getElementById('brand-error');",
+    "var bok=document.getElementById('brand-ok');",
+    "document.getElementById('brand-form').addEventListener('submit',function(ev){",
+    "  ev.preventDefault();",
+    "  var body={};",
+    ...BRAND_SETTINGS_FIELDS.map(
+      (f) =>
+        `  body[${JSON.stringify(f.key)}]=document.getElementById(${JSON.stringify(brandFieldId(f.key))}).value;`,
+    ),
+    "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){if(out.status===200){bok.textContent='已保存，正在刷新…';berr.textContent='';setTimeout(function(){window.location.reload();},600);return;}berr.textContent=(out.data&&out.data.message)||'保存失败。';})",
+    "    .catch(function(){berr.textContent='网络异常，请重试。';});",
+    "});",
     "})();",
   ].join("\n");
+  const brandInputs = BRAND_SETTINGS_FIELDS.map((f) => {
+    const value = esc(settings[f.key] ?? "");
+    const id = brandFieldId(f.key);
+    const input = f.multiline
+      ? `<textarea id="${id}" name="${esc(f.key)}" maxlength="${f.maxLength}" rows="3">${value}</textarea>`
+      : `<input type="text" id="${id}" name="${esc(f.key)}" maxlength="${f.maxLength}" value="${value}">`;
+    return `<label>${esc(f.label)} ${input}</label>`;
+  }).join("");
   const body =
     `<h2>设置</h2>` +
     `<p><strong>当前接单状态：${paused ? "已暂停接单" : "正常接单中"}</strong></p>` +
@@ -440,11 +492,22 @@ export function renderAdminSettings(
     `<label><input type="checkbox" id="shop_paused"${paused ? " checked" : ""}> 暂停接单（勾选后新单全部拒绝，顾客看到“暂停接单”）</label>` +
     `<div class="btn-row"><button class="btn" type="submit">保存接单控制</button></div>` +
     `<div class="error" id="settings-error" role="alert"></div><div class="ok" id="settings-ok"></div></form>` +
-    `<h3>店铺配置（只读；品牌字段编辑随 M8 向导补）</h3>` +
+    `<h3>品牌</h3>` +
+    `<p class="muted">改完保存即生效，不用重新部署；留空表示恢复默认。</p>` +
+    `<form class="admin" id="brand-form">` +
+    brandInputs +
+    `<div class="btn-row"><button class="btn" type="submit">保存品牌</button></div>` +
+    `<div class="error" id="brand-error" role="alert"></div><div class="ok" id="brand-ok"></div></form>` +
+    `<h3>全部配置（只读）</h3>` +
     (rows
       ? `<table class="kv-table"><tbody>${rows}</tbody></table>`
       : `<p class="muted">暂无配置。</p>`);
   return adminShell(ctx, "设置", "settings", body, `<script>${js}</script>`);
+}
+
+/** DOM id for a brand field input: "brand.name" -> "brand-name". */
+function brandFieldId(key: string): string {
+  return key.replaceAll(".", "-");
 }
 
 export interface StatusData {

@@ -24,6 +24,8 @@ export interface UiStrings {
   soldOut: string;
   /** Short sold-out tag next to the price (zh differs from the button). */
   soldOutTag: string;
+  /** WeChat QR block label on the showcase intro (M8). */
+  followWechat: string;
   checkoutTitle: string;
   deskLabel: string;
   deskPlaceholder: string;
@@ -82,6 +84,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     addToOrder: "加入点单",
     soldOut: "已售罄",
     soldOutTag: "售罄",
+    followWechat: "关注公众号",
     checkoutTitle: "结账信息",
     deskLabel: "工位 / 房间号",
     deskPlaceholder: "送餐到工位时填写",
@@ -130,6 +133,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     addToOrder: "Add to order",
     soldOut: "Sold out",
     soldOutTag: "Sold out",
+    followWechat: "Follow us on WeChat",
     checkoutTitle: "Checkout",
     deskLabel: "Desk / room number",
     deskPlaceholder: "Fill in when delivering to your desk",

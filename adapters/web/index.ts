@@ -249,8 +249,8 @@ export function checkIdempotency(
 // --- Peak limiting (DESIGN.md §6.3) ---------------------------------------
 
 export interface ShopLimits {
-  max_open_orders?: number;
-  max_orders_per_min?: number;
+  max_open_orders?: number | undefined;
+  max_orders_per_min?: number | undefined;
 }
 
 export interface LimitCheck {

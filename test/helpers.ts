@@ -4,7 +4,7 @@
 // (the file name does not match *.test.ts).
 
 import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { D1ShopDb, type D1Like, type D1PreparedStatement } from "../adapters/web/db.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -25,15 +25,15 @@ export class SqliteD1 implements D1Like {
         return api;
       },
       async first<T>() {
-        const row = stmt.get(...bound.values) as T | undefined;
+        const row = stmt.get(...(bound.values as SQLInputValue[])) as T | undefined;
         return row ?? null;
       },
       async all<T>() {
-        return { results: stmt.all(...bound.values) as T[] };
+        return { results: stmt.all(...(bound.values as SQLInputValue[])) as T[] };
       },
       async run() {
-        const info = stmt.run(...bound.values);
-        return { meta: { changes: info.changes, last_row_id: info.lastInsertRowid } };
+        const info = stmt.run(...(bound.values as SQLInputValue[]));
+        return { meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) } };
       },
     };
     return api;
@@ -64,6 +64,7 @@ export function liveDb(): D1ShopDb {
   db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0005_m8_listed.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
   return new D1ShopDb(new SqliteD1(db));
 }

@@ -54,17 +54,17 @@ import {
 const MAX_BODY_BYTES = 1_000_000;
 
 export interface HandlerOptions {
-  now?: () => number;
+  now?: (() => number) | undefined;
   /** R2 bucket for /assets/* (undefined = no storage configured: 404). */
-  assets?: R2BucketLike;
+  assets?: R2BucketLike | undefined;
   /** Cloudflare Turnstile secret (Worker Secret TURNSTILE_SECRET_KEY,
    *  M2.10). Absent in tests unless the test sets it — and an order
    *  submitted without it configured fails closed (500), never skips
    *  verification. */
-  turnstileSecret?: string;
+  turnstileSecret?: string | undefined;
   /** Turnstile verifier override (tests inject a stub so no network
    *  call happens; production uses the real siteverify call). */
-  turnstileVerify?: (token: string) => Promise<boolean>;
+  turnstileVerify?: ((token: string) => Promise<boolean>) | undefined;
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -308,7 +308,11 @@ async function handleCreateOrder(
     const options: OrderItemInput["options"] = {};
     for (const opt of resolveLineOptions(line, lookup)) {
       const found = lookup[opt.option_id];
-      if (found) options[found.group_id] = { ...found };
+      // The snapshot is keyed by group id and carries the chosen
+      // option id (the old code spread `found`, which stored group_id
+      // and dropped option_id — the stored snapshot then violated its
+      // own type and could not say which option was picked).
+      if (found) options[found.group_id] = { option_id: opt.option_id, label: found.label, price_delta: found.price_delta };
     }
     return {
       product_id: line.product_id,
@@ -469,7 +473,7 @@ export async function handleWebRequest(
     }
     if (method === "GET" && path === "/") {
       const config = await loadShopConfig(db);
-      const rows = await db.listProducts();
+      const rows = await db.listListedProducts();
       const products = displayProducts(rows);
       // Bilingual showcase (M2.3): ?lang=en renders the English page;
       // ?view=team|menu opens that view initially (default: intro hero).
@@ -479,19 +483,19 @@ export async function handleWebRequest(
     }
     if (method === "GET" && path === "/order") {
       const config = await loadShopConfig(db);
-      const rows = await db.listProducts();
+      const rows = await db.listListedProducts();
       const products = displayProducts(rows);
       const lang = parseLang(url.searchParams.get("lang"));
       return htmlResponse(renderOrderPage(config, products, { lang }));
     }
     if (method === "GET" && path === "/api/menu") {
       const config = await loadShopConfig(db);
-      const rows = await db.listProducts();
+      const rows = await db.listListedProducts();
       return menuJson(config, rows);
     }
     if (method === "POST" && path === "/api/orders") {
       const config = await loadShopConfig(db);
-      const rows = await db.listProducts();
+      const rows = await db.listListedProducts();
       return handleCreateOrder(request, db, config, buildMenuIndex(rows), nowMs, opts);
     }
     const lookupMatch = /^\/o\/([A-Za-z0-9_-]+)$/.exec(path);

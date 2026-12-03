@@ -16,8 +16,8 @@ export interface TeamMember {
   name: string;
   roles: string[];
   rolesEn: string[];
-  link?: string;
-  referralCode?: string;
+  link?: string | undefined;
+  referralCode?: string | undefined;
 }
 
 /** AI long-answer configuration (M6, DESIGN.md §9). All keys live in the
@@ -87,6 +87,9 @@ export interface ShopConfig {
   heroImageKey: string;
   /** Desktop (landscape) hero image key under /assets/* (brand.hero_image_key_desktop, M2.12); "" = reuse the portrait hero. */
   heroImageKeyDesktop: string;
+  /** WeChat Official Account QR image key under /assets/*
+   *  (brand.wechat_qr_image_key, M8); "" = no QR block on the homepage. */
+  wechatQrImageKey: string;
   /** "萃取魔法" view title/text/image (brand.magic_* keys, M2.7); "" = unset. */
   magicTitle: string;
   magicText: string;
@@ -156,6 +159,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   introEn: "",
   heroImageKey: "",
   heroImageKeyDesktop: "",
+  wechatQrImageKey: "",
   magicTitle: "",
   magicText: "",
   magicTitleEn: "",
@@ -281,6 +285,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     introEn: pick("brand.intro_en") ?? "",
     heroImageKey: pick("brand.hero_image_key") ?? "",
     heroImageKeyDesktop: pick("brand.hero_image_key_desktop") ?? "",
+    wechatQrImageKey: pick("brand.wechat_qr_image_key") ?? "",
     magicTitle: pick("brand.magic_title") ?? "",
     magicText: pick("brand.magic_text") ?? "",
     magicTitleEn: pick("brand.magic_title_en") ?? "",

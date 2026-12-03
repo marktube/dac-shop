@@ -36,6 +36,7 @@ function seedDb(): MemoryShopDb {
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
+    listed: 1,
     sort_order: p.sort_order,
   }));
   const settings = settingsFromSeedBrand(brand);
@@ -44,11 +45,12 @@ function seedDb(): MemoryShopDb {
 }
 
 function req(method: string, path: string, body?: unknown): Request {
-  return new Request(`https://shop.test${path}`, {
+  const init: RequestInit = {
     method,
     headers: { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return new Request(`https://shop.test${path}`, init);
 }
 
 async function get(db: MemoryShopDb, path: string): Promise<{ status: number; text: string }> {
@@ -300,6 +302,7 @@ test("showcase: series English names come from the seed (no hardcoded map)", asy
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
+    listed: 1,
     sort_order: p.sort_order,
   }));
   const dbNoSeries = new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
@@ -373,6 +376,7 @@ test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", as
     option_groups: JSON.stringify([]),
     image_key: null,
     available: 1,
+    listed: 1,
     sort_order: 999,
   };
   await db.upsertProduct(
@@ -392,6 +396,7 @@ test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", as
       option_groups: [],
       image_key: null,
       available: 1,
+      listed: 1,
       sort_order: 999,
     },
     NOW,
@@ -517,6 +522,7 @@ test("hero: desktop anchors the portrait image to the top; copy text is readable
   // desktop breakpoint anchors it to the top; mobile keeps center
   // (a portrait viewport shows the full height).
   const desktop = src.split("@media (min-width:900px)")[1];
+  assert.ok(desktop, "desktop media query present");
   assert.ok(desktop.includes(".hero-media img{object-position:center top}"), "desktop hero anchored to top");
   assert.ok(src.includes(".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center"), "mobile hero stays centered");
   // Readability: every hero-copy text element carries a text shadow,
@@ -540,6 +546,7 @@ test("hero: desktop intro copy sits at the bottom-left, not centred (M2.13)", as
   // narrow (26% of the viewport) so its right edge clears the cup,
   // which starts at ~30% of the width.
   const desktop = src.split("@media (min-width:900px)")[1];
+  assert.ok(desktop, "desktop media query present");
   assert.ok(desktop.includes(".hero-copy{max-width:26%;left:32px;right:auto;margin:0}"), "desktop hero copy is bottom-left and narrow");
   assert.ok(!desktop.includes(".hero-copy{max-width:760px;margin:0 auto}"), "desktop hero copy is no longer centred");
   assert.ok(!desktop.includes(".hero-copy{max-width:760px;left:32px"), "desktop hero copy is no longer 760px wide");

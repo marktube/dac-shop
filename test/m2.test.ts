@@ -29,6 +29,7 @@ function seedDb(): MemoryShopDb {
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
+    listed: 1,
     sort_order: p.sort_order,
   }));
   return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
@@ -40,11 +41,12 @@ function req(
   body?: unknown,
   headers?: Record<string, string>,
 ): Request {
-  return new Request(`https://shop.test${path}`, {
+  const init: RequestInit = {
     method,
     headers: { "content-type": "application/json", ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return new Request(`https://shop.test${path}`, init);
 }
 
 async function call(
@@ -158,10 +160,12 @@ test("m2: placing an order prices server-side and returns a lookup token", async
   const stored = await db.getOrderByUuid(ORDER_BODY.order_uuid);
   assert.ok(stored);
   assert.equal(stored.items.length, 2);
-  assert.equal(stored.items[0].name_snapshot, "浅烘瑰夏气泡冰美式");
-  assert.equal(stored.items[0].price_amount_snapshot, 1800);
+  const firstItem = stored.items[0];
+  assert.ok(firstItem);
+  assert.equal(firstItem.name_snapshot, "浅烘瑰夏气泡冰美式");
+  assert.equal(firstItem.price_amount_snapshot, 1800);
   // Options snapshot keeps labels for the lookup page.
-  const snap = JSON.parse(stored.items[0].options_snapshot) as Record<string, { label: string }>;
+  const snap = JSON.parse(firstItem.options_snapshot) as Record<string, { label: string }>;
   assert.equal(snap.temperature?.label, "标准冰");
   assert.equal(snap.sweetness?.label, "无糖");
   // Second order gets the next pickup number.

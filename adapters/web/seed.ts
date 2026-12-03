@@ -138,6 +138,7 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.intro_en", brand.brand?.intro_en);
   set("brand.hero_image_key", brand.brand?.hero_image_key);
   set("brand.hero_image_key_desktop", brand.brand?.hero_image_key_desktop);
+  set("brand.wechat_qr_image_key", brand.brand?.wechat_qr_image_key);
   set("brand.magic_title", brand.brand?.magic_title);
   set("brand.magic_text", brand.brand?.magic_text);
   set("brand.magic_title_en", brand.brand?.magic_title_en);
@@ -176,4 +177,75 @@ export function seriesNamesEnFromSeedMenu(menu: SeedMenuFile): Record<string, st
     if (series.name_en) out[series.id] = series.name_en;
   }
   return out;
+}
+
+const sqlStr = (value: string | number): string => `'${String(value).replace(/'/g, "''")}'`;
+const sqlNull = (value: string | number | null | undefined): string =>
+  value === null || value === undefined ? "NULL" : sqlStr(value);
+
+/**
+ * Emits the full seed SQL for one example shop (settings upserts +
+ * product upserts), in the same shape `scripts/make-seed-sql.mjs`
+ * used to write `scripts/seed.sql` — the generator script and the M8
+ * install wizard both call this, so a new shop seeded by the wizard
+ * gets byte-identical rows to a shop seeded from `scripts/seed.sql`.
+ * `sourceLabel` names the example in the header comment only.
+ * Statements are upserts, so re-running only refreshes the same rows.
+ */
+export function seedSql(
+  brand: SeedBrandFile,
+  menu: SeedMenuFile,
+  nowMs: number,
+  sourceLabel: string,
+): string {
+  const settings = settingsFromSeedBrand(brand);
+  const seriesEn = seriesNamesEnFromSeedMenu(menu);
+  if (Object.keys(seriesEn).length > 0) {
+    settings["menu.series_en"] = JSON.stringify(seriesEn);
+  }
+  const products = productsFromSeedMenu(menu);
+  const lines = [
+    "-- dac-shop seed data — GENERATED, do not hand-edit.",
+    `-- Source: ${sourceLabel}.`,
+    "-- Apply with: wrangler d1 execute dac-shop --remote --file scripts/seed.sql",
+    "",
+  ];
+  for (const [key, value] of Object.entries(settings)) {
+    lines.push(
+      `INSERT INTO settings (key, value, version) VALUES (${sqlStr(key)}, ${sqlStr(value)}, 1) ` +
+        `ON CONFLICT(key) DO UPDATE SET value = excluded.value;`,
+    );
+  }
+  lines.push("");
+  for (const p of products) {
+    lines.push(
+      `INSERT INTO products (product_id, name, name_en, price_amount, category, series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order, updated_at) VALUES (` +
+        [
+          sqlStr(p.product_id),
+          sqlStr(p.name),
+          sqlNull(p.name_en),
+          p.price_amount,
+          sqlStr(p.category),
+          sqlStr(p.series),
+          sqlNull(p.badge),
+          sqlStr(JSON.stringify(p.tags)),
+          sqlNull(p.description),
+          sqlNull(p.description_en),
+          sqlStr(JSON.stringify(p.tags_en)),
+          sqlNull(p.badge_en),
+          sqlStr(JSON.stringify(p.option_groups)),
+          sqlNull(p.image_key),
+          p.available,
+          p.sort_order,
+          nowMs,
+        ].join(", ") +
+        `) ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, ` +
+        `price_amount = excluded.price_amount, category = excluded.category, series = excluded.series, ` +
+        `badge = excluded.badge, tags = excluded.tags, description = excluded.description, ` +
+        `description_en = excluded.description_en, tags_en = excluded.tags_en, badge_en = excluded.badge_en, ` +
+        `option_groups = excluded.option_groups, image_key = excluded.image_key, ` +
+        `available = excluded.available, sort_order = excluded.sort_order, updated_at = excluded.updated_at;`,
+    );
+  }
+  return lines.join("\n");
 }

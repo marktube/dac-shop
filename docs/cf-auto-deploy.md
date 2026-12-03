@@ -91,3 +91,28 @@ spike 探针已被仓库代码替换，真实路由等 M2）。
 M0 spike 先用 `*.workers.dev` 测可达性和延迟；自定义域名等 spike 通过后再在
 Workers & Pages → Custom Domains 里绑。自定义域名不要写进 `wrangler.toml`，
 绑域名是控制台操作，换域名不用改代码。
+
+## 6. 两条血泪教训（M5、M6 实测）
+
+### 6.1 workerd 不是 Node：`nodejs_compat` 也补不全 node:crypto
+
+2026-12-02 的 M5 联调：公众号回调解密在 Node 测试里全过，上线后一直失败。
+根因是 workerd 的 `node:crypto` 没有实现 `createDecipheriv`——`nodejs_compat`
+只打开了兼容旗标，并不保证每个 API 都有实现。最后改用纯 JS 实现的 AES-256
+才修好（commit daead5e）。
+
+教训：**凡是跑在 Worker 里的代码，只用 Node 测试通过不算通过。** 凡是碰到
+Node 内置模块（crypto、fs、Buffer 边缘用法、timers），上线前必须用一次真实
+请求验证——`/wechat` 回调、`/api/orders`、`/a/:token` 这种关键路径都要走一遍
+真机流量。Mock 只能证明逻辑，不能证明运行时存在这个 API。
+
+### 6.2 Secret 写入后要 3–5 分钟才全网生效
+
+Cloudflare 返回 200 只代表“收到了”，不代表“全网都读到新值了”。
+2026-12-02/03 多次出现：刚 `PUT` 完 secret 立即验证，回调仍报旧值/失败，
+等几分钟再试就好了。向导的 finish 步骤也会打印这句提醒。
+
+教训：**改完任何 Worker Secret（ADMIN_PASSPHRASE_HASH、WECHAT_TOKEN、
+EncodingAESKey、TURNSTILE_SECRET_KEY……）后，先等 3–5 分钟再验证；**
+验证只看行为（回调通不通、登录进不进），不要只看 API 返回的 200。
+同样的，轮换 secret 时新旧值要同时在两端改完、等生效后再测，不要逐个改逐个测。

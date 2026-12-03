@@ -94,7 +94,7 @@ skipped: string | null;
 * stays pending with attempts + 1 so the next sweep retries it. */
 export async function deliverPendingAlerts(
 db: ShopDb,
-opts: { webhookUrl?: string; fetchFn?: FetchFn; limit?: number},
+opts: { webhookUrl?: string | undefined; fetchFn?: FetchFn | undefined; limit?: number | undefined},
 ): Promise<DeliverSummary> {
 if (!opts.webhookUrl) {
 return { attempted: 0, sent: 0, failed: 0, skipped: "no-webhook"};

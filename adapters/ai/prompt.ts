@@ -40,7 +40,9 @@ export function buildMenuText(
  *  live menu. The shop's name comes from config, the menu from D1 —
  *  the prompt never names a shop in code. */
 export async function buildSystemPrompt(db: ShopDb, config: ShopConfig): Promise<string> {
-  const products = await db.listProducts();
+  // M8 FIX B: the AI menu text uses the storefront query, so delisted
+  // products are never recommended.
+  const products = await db.listListedProducts();
   const menuText = buildMenuText(products, config.currencyUnit, config.minorUnit);
   return renderSystemPrompt(config.ai.systemPrompt, config.brandName, menuText);
 }

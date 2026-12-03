@@ -145,10 +145,14 @@ test("menu script runs after <body>", () => {
     series: null,
     badge: null,
     tags: "[]",
+    tags_en: "[]",
     description: null,
+    description_en: null,
+    badge_en: null,
     option_groups: "[]",
     image_key: null,
     available: 1,
+    listed: 1,
     sort_order: 1,
   };
   const html = renderAdminMenu(ctx(false), [product]);

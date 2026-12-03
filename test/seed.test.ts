@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+import { productsFromSeedMenu, settingsFromSeedBrand, type SeedProduct } from "../adapters/web/seed.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -13,6 +13,7 @@ function freshDb(): DatabaseSync {
   db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0005_m8_listed.sql`, "utf8"));
   return db;
 }
 
@@ -57,29 +58,36 @@ test("seed: DAC menu flattens to 9 validated products with per-drink constraints
     ],
   );
   const byId = Object.fromEntries(products.map((p) => [p.product_id, p]));
+  const at = (id: string): SeedProduct => {
+    const p = byId[id];
+    assert.ok(p, `missing product ${id}`);
+    return p;
+  };
   // Prices are CNY fen (owner decision 2026-12-01: PR numbers taken as yuan).
-  assert.equal(byId["geisha-sparkling-americano"].price_amount, 1800);
-  assert.equal(byId["orange-c-americano"].price_amount, 1300);
+  assert.equal(at("geisha-sparkling-americano").price_amount, 1800);
+  assert.equal(at("orange-c-americano").price_amount, 1300);
   // Dirty: no ice group, sweetness fixed to no-sugar.
-  const dirty = byId["geisha-dirty"];
+  const dirty = at("geisha-dirty");
   assert.deepEqual(
     dirty.option_groups.map((g) => g.id),
     ["temperature", "sweetness"],
   );
+  const dirtySweet = dirty.option_groups[1];
+  assert.ok(dirtySweet);
   assert.deepEqual(
-    dirty.option_groups[1].options.map((o) => o.id),
+    dirtySweet.options.map((o) => o.id),
     ["no-sugar"],
   );
   // Tea-collab and banana latte: no no-sugar option.
   for (const id of ["chayanyuese-limited", "banana-latte"]) {
-    const sweet = byId[id].option_groups.find((g) => g.id === "sweetness");
+    const sweet = at(id).option_groups.find((g) => g.id === "sweetness");
     assert.ok(sweet);
     assert.ok(!sweet.options.some((o) => o.id === "no-sugar"), `${id} must not offer no-sugar`);
   }
   // M2.1.3: one temperature group per product (hot / standard-ice /
   // less-ice); the old separate ice group ("冰量") is gone. Village latte
   // defaults to hot; sparkling defaults to standard-ice.
-  const village = byId["geisha-village-latte"];
+  const village = at("geisha-village-latte");
   assert.equal(village.option_groups.length, 2);
   assert.ok(!village.option_groups.some((g) => g.id === "ice"), "no separate ice group");
   const temp = village.option_groups.find((g) => g.id === "temperature");
@@ -89,19 +97,19 @@ test("seed: DAC menu flattens to 9 validated products with per-drink constraints
     temp.options.map((o) => o.id),
     ["hot", "standard-ice", "less-ice"],
   );
-  assert.equal(byId["geisha-sparkling-americano"].option_groups[0].default_option_id, "standard-ice");
-  assert.equal(byId["orange-c-americano"].option_groups[0].default_option_id, "hot");
+  assert.equal(at("geisha-sparkling-americano").option_groups[0]?.default_option_id, "standard-ice");
+  assert.equal(at("orange-c-americano").option_groups[0]?.default_option_id, "hot");
   assert.deepEqual(
-    byId["geisha-dirty"].option_groups[0].options.map((o) => o.id),
+    at("geisha-dirty").option_groups[0]?.options.map((o) => o.id),
     ["standard-ice"],
   );
   // Badges and tags come through.
   assert.equal(dirty.badge, "招牌款");
   assert.deepEqual(dirty.tags, ["丝滑分层", "醇厚", "奶咖交融"]);
   // Series / category mapping.
-  assert.equal(byId["geisha-dirty"].series, "瑰夏研究所");
-  assert.equal(byId["geisha-dirty"].category, "geisha-lab");
-  assert.equal(byId["orange-c-americano"].sort_order, 401);
+  assert.equal(at("geisha-dirty").series, "瑰夏研究所");
+  assert.equal(at("geisha-dirty").category, "geisha-lab");
+  assert.equal(at("orange-c-americano").sort_order, 401);
 });
 
 test("seed: brand maps to settings (nulls skipped, limits unset)", () => {

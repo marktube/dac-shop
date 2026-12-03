@@ -7,7 +7,7 @@ export interface MenuOption {
   id: string;
   label: string;
   /** English label, shown on the ?lang=en storefront (M2.2). */
-  label_en?: string;
+  label_en?: string | undefined;
   /** Price delta in the minor unit; 0 for a free option. */
   price_delta: number;
 }
@@ -16,37 +16,37 @@ export interface MenuOptionGroup {
   id: string;
   name: string;
   /** English group name, shown on the ?lang=en storefront (M2.2). */
-  name_en?: string;
+  name_en?: string | undefined;
   /** True when the customer must pick exactly one option in this group. */
   required: boolean;
   /** Option pre-selected on the order form (must be one of options[].id). */
-  default_option_id?: string;
+  default_option_id?: string | undefined;
   options: MenuOption[];
 }
 
 export interface MenuProduct {
   product_id: string;
   name: string;
-  name_en?: string;
+  name_en?: string | undefined;
   /** Price in the minor unit (integer). */
   price_amount: number;
-  category?: string;
-  series?: string;
+  category?: string | undefined;
+  series?: string | undefined;
   /** Display badge, e.g. a "house special" tag (seed data only). */
-  badge?: string;
+  badge?: string | undefined;
   /** English badge, shown on the ?lang=en storefront (M2.3). */
-  badge_en?: string;
+  badge_en?: string | undefined;
   /** Flavour tags for display (seed data only). */
-  tags?: string[];
+  tags?: string[] | undefined;
   /** English flavour tags (M2.3). */
-  tags_en?: string[];
-  description?: string;
+  tags_en?: string[] | undefined;
+  description?: string | undefined;
   /** English description, shown on the ?lang=en storefront (M2.3). */
-  description_en?: string;
-  option_groups?: MenuOptionGroup[];
-  image_key?: string | null;
-  available?: number;
-  sort_order?: number;
+  description_en?: string | undefined;
+  option_groups?: MenuOptionGroup[] | undefined;
+  image_key?: string | null | undefined;
+  available?: number | undefined;
+  sort_order?: number | undefined;
 }
 
 export type MenuErrorCode =

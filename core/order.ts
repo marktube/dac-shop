@@ -58,9 +58,9 @@ export interface CartLine {
   product_id: string;
   qty: number;
   /** Selected options; the server re-prices them from the menu, never trusting the client. */
-  options?: PricedOption[];
+  options?: PricedOption[] | undefined;
   /** Client-claimed line total, if any — used only to detect a stale cart. */
-  client_total?: number;
+  client_total?: number | undefined;
 }
 
 export interface MenuProductForPricing {
@@ -83,7 +83,7 @@ export type PricingErrorCode =
 
 export class PricingError extends Error {
   readonly code: PricingErrorCode;
-  readonly product_id?: string;
+  readonly product_id?: string | undefined;
   constructor(code: PricingErrorCode, message: string, product_id?: string) {
     super(message);
     this.name = "PricingError";
@@ -94,9 +94,9 @@ export class PricingError extends Error {
 
 export interface PricingOptions {
   /** Max units of one line (per-item cap, DESIGN.md §7). Default 10. */
-  maxQtyPerLine?: number;
+  maxQtyPerLine?: number | undefined;
   /** Max lines per order. Default 50. */
-  maxLines?: number;
+  maxLines?: number | undefined;
 }
 
 export interface PricedLine {

@@ -45,6 +45,7 @@ function seedDb(): MemoryShopDb {
     option_groups: JSON.stringify(p.option_groups),
     image_key: p.image_key,
     available: p.available,
+    listed: 1,
     sort_order: p.sort_order,
   }));
   return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
@@ -56,11 +57,12 @@ function req(
   body?: unknown,
   headers?: Record<string, string>,
 ): Request {
-  return new Request(`https://shop.test${path}`, {
+  const init: RequestInit = {
     method,
     headers: { "content-type": "application/json", ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  return new Request(`https://shop.test${path}`, init);
 }
 
 function formReq(

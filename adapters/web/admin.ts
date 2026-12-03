@@ -17,7 +17,7 @@ import {
   OrderTransitionError,
   type OrderStatus,
 } from "../../core/order.ts";
-import { MenuError, validateProduct, type MenuOptionGroup } from "../../core/menu.ts";
+import { MenuError, validateProduct, type MenuOptionGroup, type MenuProduct } from "../../core/menu.ts";
 import { hashToken } from "../../core/identity.ts";
 import {
   ADMIN_COOKIE_NAME,
@@ -46,7 +46,15 @@ import {
   type ShopDb,
 } from "./db.ts";
 import { loadShopConfig, type ShopConfig } from "./config.ts";
+import { BRAND_SETTINGS_FIELDS, validateBrandFieldValue } from "./brand-settings.ts";
 import { deliverPendingAlerts, type FetchFn } from "../notify/wecom.ts";
+import {
+  IMAGE_UPLOAD_MAX_BYTES,
+  UPLOADABLE_IMAGE_TYPES,
+  imageUploadKey,
+  randomHex12,
+  type R2UploadBucketLike,
+} from "./assets.ts";
 import { renderErrorPage, ORDER_STATUS_LABELS } from "./render.ts";
 import {
   renderAdminLogin,
@@ -60,18 +68,20 @@ import {
 } from "./admin-render.ts";
 
 export interface AdminEnv {
-  passphraseHash?: string;
-  passphraseSalt?: string;
-  wecomWebhookUrl?: string;
+  passphraseHash?: string | undefined;
+  passphraseSalt?: string | undefined;
+  wecomWebhookUrl?: string | undefined;
   version: string;
-  fetchFn?: FetchFn;
+  fetchFn?: FetchFn | undefined;
+  /** R2 bucket for product-image uploads (M8); undefined = uploads 503. */
+  assets?: R2UploadBucketLike | undefined;
 }
 
 export interface AdminOptions {
-  now?: () => number;
+  now?: (() => number) | undefined;
   /** Injectable rate limiter (tests pass a fresh one; production uses a
    *  module-level instance so the counters survive across requests). */
-  limiter?: RateLimiter;
+  limiter?: RateLimiter | undefined;
 }
 
 const defaultLimiter = new RateLimiter();
@@ -286,6 +296,19 @@ export async function handleAdminRequest(
       const events = await db.listOrderEvents(order.order_uuid);
       const next = [...(ORDER_TRANSITIONS[order.order_status as OrderStatus] ?? [])];
       return htmlResponse(renderAdminOrderDetail(ctx, order, events, next));
+    }
+
+    // --- Image upload (multipart, not JSON) ---------------------------
+    // POST /api/admin/upload-image (M8): one image file, owner only.
+    // CSRF comes from the x-csrf-token header — a multipart form has
+    // no JSON _csrf field, so the JSON-body path below cannot serve it.
+    if (isApi && method === "POST" && path === "/api/admin/upload-image") {
+      if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+      const headerToken = request.headers.get("x-csrf-token") ?? "";
+      if (!verifyCsrfToken(authed.rawToken, headerToken)) {
+        return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
+      }
+      return handleImageUpload(request, env);
     }
 
     // --- JSON APIs (CSRF required on POST) --------------------------------
@@ -526,6 +549,19 @@ async function handleAdminApi(
     return jsonResponse({ ok: true });
   }
 
+  // M8 (FIX B): 下架 / 上架 — same owner + CSRF pattern as /available.
+  const listedMatch = /^\/api\/admin\/products\/([A-Za-z0-9_-]+)\/listed$/i.exec(path);
+  if (listedMatch) {
+    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+    const listed = b.listed;
+    if (listed !== 0 && listed !== 1) {
+      return errorJson("INVALID_REQUEST", "listed 只能是 0 或 1", 400);
+    }
+    const found = await db.setProductListed(listedMatch[1] as string, listed, nowMs);
+    if (!found) return errorJson("PRODUCT_NOT_FOUND", "商品不存在", 404);
+    return jsonResponse({ ok: true });
+  }
+
   if (path === "/api/admin/products" || /^\/api\/admin\/products\/([A-Za-z0-9_-]+)$/i.test(path)) {
     if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
     return handleProductUpsert(path, db, b, nowMs);
@@ -561,11 +597,29 @@ async function handleAdminApi(
   return errorJson("NOT_FOUND", "Not found", 404);
 }
 
+/** Accepts body.image_key (M8): a storage key under images/, at most
+ *  200 chars. Empty / absent keeps the existing key (null on create).
+ *  Throws MenuError on a malformed key. */
+function imageKeyFromBody(
+  body: Record<string, unknown>,
+  existingImageKey: string | null,
+): string | null {
+  const raw = body.image_key;
+  if (raw === undefined || raw === null || raw === "") return existingImageKey;
+  if (typeof raw !== "string") throw new MenuError("INVALID_PRODUCT", "image_key 必须是字符串");
+  if (raw.length > 200) throw new MenuError("INVALID_PRODUCT", "image_key 最多 200 个字符");
+  if (!/^images\/[A-Za-z0-9._-]+$/.test(raw)) {
+    throw new MenuError("INVALID_PRODUCT", "image_key 必须是 images/ 下的存储 key");
+  }
+  return raw;
+}
+
 /** Validates a product create/update body; returns the ProductInput. */
 function productInputFromBody(
   body: Record<string, unknown>,
   productId: string,
   existingImageKey: string | null,
+  existingListed: number,
 ): ProductInput {
   const tagsRaw = body.tags;
   const tags = Array.isArray(tagsRaw)
@@ -578,23 +632,30 @@ function productInputFromBody(
   const product = {
     product_id: productId,
     name: typeof body.name === "string" ? body.name : "",
-    name_en: typeof body.name_en === "string" && body.name_en !== "" ? body.name_en : null,
+    // MenuProduct's optional fields take undefined, not null — the
+    // nulls live in ProductInput (the DB row shape), not here.
+    name_en: typeof body.name_en === "string" && body.name_en !== "" ? body.name_en : undefined,
     price_amount: body.price_amount,
-    category: typeof body.category === "string" && body.category !== "" ? body.category : null,
-    series: typeof body.series === "string" && body.series !== "" ? body.series : null,
-    badge: typeof body.badge === "string" && body.badge !== "" ? body.badge : null,
+    category: typeof body.category === "string" && body.category !== "" ? body.category : undefined,
+    series: typeof body.series === "string" && body.series !== "" ? body.series : undefined,
+    badge: typeof body.badge === "string" && body.badge !== "" ? body.badge : undefined,
     tags,
     description:
       typeof body.description === "string" && body.description !== ""
         ? body.description
-        : null,
+        : undefined,
     option_groups: optionGroups,
-    image_key: existingImageKey,
+    image_key: imageKeyFromBody(body, existingImageKey),
     available: body.available === 0 ? 0 : 1,
+    // M8 (FIX B): listed is NOT in the upsert body — the /listed toggle
+    // owns it. An edit preserves the current value; a create is listed.
+    listed: existingListed,
     sort_order: Number.isInteger(body.sort_order) ? (body.sort_order as number) : 0,
   };
   // Throws MenuError on any invalid field (bad price, bad option groups…).
-  validateProduct(product);
+  // The cast is honest: the body is untrusted JSON, so price_amount is
+  // unknown until validateProduct has checked it at runtime.
+  validateProduct(product as MenuProduct);
   return product as ProductInput;
 }
 
@@ -607,6 +668,7 @@ async function handleProductUpsert(
   const updateMatch = /^\/api\/admin\/products\/([A-Za-z0-9_-]+)$/i.exec(path);
   let productId: string;
   let existingImageKey: string | null = null;
+  let existingListed = 1;
   if (updateMatch) {
     productId = updateMatch[1] as string;
     if (typeof b.product_id === "string" && b.product_id !== productId) {
@@ -615,6 +677,7 @@ async function handleProductUpsert(
     const existing = (await db.listProducts()).find((p) => p.product_id === productId);
     if (!existing) return errorJson("PRODUCT_NOT_FOUND", "商品不存在", 404);
     existingImageKey = existing.image_key;
+    existingListed = existing.listed;
   } else {
     if (typeof b.product_id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(b.product_id)) {
       return errorJson(
@@ -627,7 +690,7 @@ async function handleProductUpsert(
   }
   let product: ProductInput;
   try {
-    product = productInputFromBody(b, productId, existingImageKey);
+    product = productInputFromBody(b, productId, existingImageKey, existingListed);
   } catch (e) {
     if (e instanceof MenuError) return errorJson("INVALID_PRODUCT", e.message, 400);
     throw e;
@@ -639,9 +702,36 @@ async function handleProductUpsert(
       name: row.name,
       price_amount: row.price_amount,
       available: row.available,
+      listed: row.listed,
     },
     updateMatch ? 200 : 201,
   );
+}
+
+/** POST /api/admin/upload-image (M8): one image file -> R2, returns the
+ *  image_key the product form then includes in its create/update body.
+ *  Owner + CSRF are checked by the caller (handleAdminRequest). */
+async function handleImageUpload(request: Request, env: AdminEnv): Promise<Response> {
+  if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "图片存储未配置", 503);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
+  }
+  const file = form.get("file");
+  if (!(file instanceof File)) return errorJson("INVALID_REQUEST", "请选择一张图片", 400);
+  const extension = UPLOADABLE_IMAGE_TYPES[file.type];
+  if (!extension) return errorJson("INVALID_IMAGE", "只支持 PNG / JPEG / WebP 图片", 400);
+  if (file.size === 0) return errorJson("INVALID_IMAGE", "图片为空", 400);
+  if (file.size > IMAGE_UPLOAD_MAX_BYTES) {
+    return errorJson("IMAGE_TOO_LARGE", "图片不能超过 5 MB", 400);
+  }
+  const key = imageUploadKey(file.name, extension, randomHex12());
+  await env.assets.put(key, await file.arrayBuffer(), {
+    httpMetadata: { contentType: file.type },
+  });
+  return jsonResponse({ image_key: key });
 }
 
 /** Parses the settings form body. Returns [key, value][] or an error string. */
@@ -667,6 +757,16 @@ function parseSettingsBody(b: Record<string, unknown>): [string, string][] | str
       return "shop_paused 只能是 0 或 1";
     }
     out.push(["shop.paused", b.shop_paused]);
+  }
+  // Brand fields (M8): the settings page posts the settings keys
+  // directly. Empty string clears the field (the shop then falls back
+  // to the neutral default for that key).
+  for (const field of BRAND_SETTINGS_FIELDS) {
+    const raw = b[field.key];
+    if (raw === undefined) continue;
+    const err = validateBrandFieldValue(field, raw);
+    if (err !== null) return err;
+    out.push([field.key, (raw as string).trim()]);
   }
   return out;
 }

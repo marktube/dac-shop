@@ -51,7 +51,7 @@ export interface AiBindingLike {
   run(
     model: string,
     inputs: unknown,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal | undefined },
   ): Promise<unknown>;
 }
 
@@ -94,7 +94,7 @@ export interface AiGenerateOptions {
   system: string;
   question: string;
   /** AbortSignal for cancellation (wired to the caller's timeout). */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }
 
 /** Provider-shaped text generation. A future OpenAI-compatible

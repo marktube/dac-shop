@@ -12,7 +12,7 @@
 
 import { handleWebRequest } from "../adapters/web/handlers.ts";
 import { handleAdminRequest, type AdminEnv } from "../adapters/web/admin.ts";
-import type { R2BucketLike } from "../adapters/web/assets.ts";
+import type { R2BucketLike, R2UploadBucketLike } from "../adapters/web/assets.ts";
 import {
   handleAnswerRequest,
   handleWechatRequest,
@@ -85,6 +85,9 @@ export default {
         passphraseSalt: env.ADMIN_PASSPHRASE_SALT,
         wecomWebhookUrl: env.WECOM_WEBHOOK_URL,
         version: APP_VERSION,
+        // M8: product-image uploads write to the same R2 bucket the
+        // storefront serves /assets/* from.
+        assets: env.ASSETS as R2UploadBucketLike | undefined,
       };
       return handleAdminRequest(request, db, adminEnv);
     }

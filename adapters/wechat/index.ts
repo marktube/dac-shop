@@ -42,27 +42,27 @@ import {
 
 /** WeChat secrets — Worker Secrets, never code (DESIGN.md §12). */
 export interface WechatEnv {
-  token?: string;
-  appid?: string;
-  encodingAesKey?: string;
+  token?: string | undefined;
+  appid?: string | undefined;
+  encodingAesKey?: string | undefined;
   /** Optional official-account original ID (gh_xxx). Enforced only when set. */
-  ghId?: string;
+  ghId?: string | undefined;
   /** Secret for HMAC(openid). Required — openids are never stored raw. */
-  openidHmacSecret?: string;
+  openidHmacSecret?: string | undefined;
 }
 
 export interface WechatHandlerOptions {
-  now?: () => number;
+  now?: (() => number) | undefined;
   /** Overrides the module-level 60/min limiter (tests inject a fresh one). */
-  limiter?: RequestRateLimiter;
+  limiter?: RequestRateLimiter | undefined;
   /** Workers AI binding (production: env.AI). The handler builds the
    *  provider from the live config (model IDs are settings). */
-  aiBinding?: AiBindingLike | null;
+  aiBinding?: AiBindingLike | null | undefined;
   /** Ready provider (tests inject a stub); wins over aiBinding. */
-  aiProvider?: AiProvider | null;
+  aiProvider?: AiProvider | null | undefined;
   /** Queue for long-answer tasks (production: env.AI_QUEUE). A failed
    *  send is logged, never fatal to the WeChat reply. */
-  queue?: QueueSender | null;
+  queue?: QueueSender | null | undefined;
 }
 
 /** Structural type of a Cloudflare Queue producer binding
@@ -373,7 +373,7 @@ function replayStoredReply(
   return encryptReply(stored.reply_body, env, key, Math.floor(nowMs / 1000));
 }
 
-function configured(env: WechatEnv): env is Required<Pick<WechatEnv, "token" | "appid" | "encodingAesKey" | "openidHmacSecret">> & WechatEnv {
+function configured(env: WechatEnv): env is { token: string; appid: string; encodingAesKey: string; openidHmacSecret: string } & WechatEnv {
   return Boolean(env.token && env.appid && env.encodingAesKey && env.openidHmacSecret);
 }
 

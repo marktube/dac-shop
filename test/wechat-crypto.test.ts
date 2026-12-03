@@ -69,7 +69,7 @@ test("wechat-crypto: round trip covers all 32 PKCS#7 pad lengths", () => {
 test("wechat-crypto: tampered padding and short input are rejected", () => {
   const encrypted = encryptWechatMessage("<xml>hi</xml>", APPID, KEY);
   const bytes = Buffer.from(encrypted, "base64");
-  bytes[bytes.length - 1] ^= 0xff;
+  bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0xff;
   assert.throws(() => decryptWechatMessage(bytes.toString("base64"), KEY), /padding|too short|length/);
   assert.throws(() => decryptWechatMessage(Buffer.alloc(16).toString("base64"), KEY), /too short/);
 });

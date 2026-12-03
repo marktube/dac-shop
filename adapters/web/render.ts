@@ -257,14 +257,21 @@ const CSS = [
   // ~30% of the width), so the copy is now 26% of the viewport wide —
   // narrow enough to clear the cup at any desktop width.
   "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:26%;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
+  ".wechat-qr{margin:14px 0;display:flex;align-items:center;gap:12px}",
+  ".wechat-qr img{width:96px;height:96px;border-radius:8px}",
+  ".wechat-qr span{font-size:14px}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
+  const brandName = lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName;
+  // M8: the showcase passes title = the brand name itself — don't
+  // repeat it (the tab would read the brand name twice).
+  const titleText = title === brandName ? esc(title) : `${esc(title)} - ${esc(brandName)}`;
   return (
     "<!DOCTYPE html>\n" +
     `<html lang="${lang === "en" ? "en" : "zh-CN"}">\n<head>\n<meta charset="utf-8">\n` +
     "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n" +
-    `<meta name="referrer" content="no-referrer">\n<title>${esc(title)} - ${esc(lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName)}</title>\n` +
+    `<meta name="referrer" content="no-referrer">\n<title>${titleText}</title>\n` +
     `<style>${CSS}</style>\n${extraHead}</head>\n<body${bodyClass ? ` class="${esc(bodyClass)}"` : ""}>\n${body}\n${extraBody}</body>\n</html>`
   );
 }
@@ -490,6 +497,13 @@ export function renderShowcasePage(
     (story ? `<p class="story">${esc(story)}</p>` : "") +
     introParas +
     (meta.length > 0 ? `<p class="meta">${meta.join(" · ")}</p>` : "") +
+    // M8: WeChat QR — rendered only when brand.wechat_qr_image_key is
+    // set; empty key renders nothing (no broken image, no placeholder).
+    // The owner has not provided the QR image yet, so the key is empty
+    // for now.
+    (config.wechatQrImageKey
+      ? `<div class="wechat-qr"><img src="/assets/${esc(config.wechatQrImageKey)}" alt="${esc(t.followWechat)}"><span>${esc(t.followWechat)}</span></div>`
+      : "") +
     `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
     `</div></section>`;
   const teamView =
@@ -535,7 +549,7 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
       const opts = g.options
         .map(
           (o) =>
-            `<label><input type="radio" name="opt-${esc(p.product_id)}-${esc(g.id)}" value="${esc(o.id)}"${o.id === g.default_option_id ? " checked" : ""}><span>${esc(lang === "en" && o.label_en ? o.label_en : o.label)}</span></label>`,
+            `<label><input type="radio" name="opt-${esc(p.product_id)}-${esc(g.id)}" value="${esc(o.id)}"${o.id === g.default_option_id ? " checked" : ""}${soldOut ? " disabled" : ""}><span>${esc(lang === "en" && o.label_en ? o.label_en : o.label)}</span></label>`,
         )
         .join("");
       return `<div class="opt-group" data-group="${esc(g.id)}"><div class="label">${esc(groupName)}</div>${opts}</div>`;
@@ -553,8 +567,8 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
     `<div><span class="price">${esc(formatAmount(p.price_amount, config.currencyUnit, config.minorUnit))}</span>` +
     (soldOut ? `<span class="soldout-tag">${esc(t.soldOutTag)}</span>` : "") +
     `</div>${groups}` +
-    `<div class="qty-row"><span>${esc(t.quantity)}</span><button type="button" data-qty="-1" aria-label="${esc(t.decreaseAria)}">−</button><span class="qty" data-qty-value>1</span><button type="button" data-qty="+1" aria-label="${esc(t.increaseAria)}">＋</button><span class="muted">${esc(t.maxPerDrink)}</span></div>` +
-    `<input class="note-input" type="text" placeholder="${esc(t.lineNotePlaceholder)}" maxlength="200" data-line-note>` +
+    `<div class="qty-row"><span>${esc(t.quantity)}</span><button type="button" data-qty="-1" aria-label="${esc(t.decreaseAria)}"${soldOut ? " disabled" : ""}>−</button><span class="qty" data-qty-value>1</span><button type="button" data-qty="+1" aria-label="${esc(t.increaseAria)}"${soldOut ? " disabled" : ""}>＋</button><span class="muted">${esc(t.maxPerDrink)}</span></div>` +
+    `<input class="note-input" type="text" placeholder="${esc(t.lineNotePlaceholder)}" maxlength="200" data-line-note${soldOut ? " disabled" : ""}>` +
     `<button type="button" class="add-btn" data-add${soldOut ? " disabled" : ""}>${soldOut ? esc(t.soldOut) : esc(t.addToOrder)}</button>` +
     `</article>`
   );
