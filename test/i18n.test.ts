@@ -256,9 +256,15 @@ test("showcase: the English order form still submits (API contract unchanged)", 
       customer_name: "Alex",
       contact: "13800000000",
       requested_text: "15:30",
+      // M2.10: Turnstile token (the stub verifier below accepts it).
+      turnstileToken: "test-token",
     }),
     db,
-    { now: () => NOW },
+    {
+      now: () => NOW,
+      turnstileSecret: "test-secret",
+      turnstileVerify: async () => true,
+    },
   );
   assert.equal(res.status, 201);
   const body = (await res.json()) as { pickup_no: string; lookup_url: string };

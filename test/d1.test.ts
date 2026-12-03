@@ -79,7 +79,13 @@ async function call(
   request: Request,
   nowMs: number = NOW,
 ): Promise<{ status: number; json: Record<string, unknown> | null; text: string }> {
-  const res = await handleWebRequest(request, db, { now: () => nowMs });
+  // M2.10: Turnstile stub — every order POST in this file carries a
+  // token and verification always passes.
+  const res = await handleWebRequest(request, db, {
+    now: () => nowMs,
+    turnstileSecret: "test-secret",
+    turnstileVerify: async () => true,
+  });
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
   try {
@@ -117,6 +123,7 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
       contact: "13800000000",
       fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
+      turnstileToken: "test-token",
     }),
   );
   assert.equal(created.status, 201, created.text);
@@ -140,6 +147,7 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
       contact: "13800000000",
       fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
+      turnstileToken: "test-token",
     }),
   );
   assert.equal(replay.status, 200);
@@ -174,6 +182,7 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
       customer_name: "阿超",
       contact: "13800000000",
       requested_text: "16:00",
+      turnstileToken: "test-token",
     }),
   );
   assert.equal(second.status, 201);
@@ -194,6 +203,7 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
       customer_name: "阿超",
       contact: "13800000000",
       requested_text: "15:30",
+      turnstileToken: "test-token",
     }),
   );
   // Same UUID, different body -> 409 (idempotency, not a new order).
@@ -207,6 +217,7 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
       customer_name: "阿超",
       contact: "13800000000",
       requested_text: "15:30",
+      turnstileToken: "test-token",
     }),
   );
   assert.equal(conflict.status, 409);

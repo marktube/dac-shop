@@ -9,6 +9,7 @@ import type { OrderRow, ProductRow } from "./db.ts";
 import type { ShopConfig } from "./config.ts";
 import { formatAmount, FULFILLMENT_MODE_LABELS, FULFILLMENT_MODE_LABELS_EN } from "./config.ts";
 import { toggleHref, ui, type Lang } from "./i18n.ts";
+import { TURNSTILE_SITE_KEY } from "./turnstile.ts";
 
 export type { Lang };
 
@@ -167,6 +168,8 @@ const CSS = [
   "form.checkout textarea{min-height:56px}",
   ".radio-row label{display:inline-block;margin:0 12px 6px 0;font-size:15px}",
   "#order-error{color:#b3261e;font-size:14px;min-height:20px;margin:8px 0}",
+  // M2.10: Turnstile widget spacing in the checkout form.
+  ".cf-turnstile{margin:10px 0}",
   ".pickup{font-size:44px;font-weight:800;text-align:center;letter-spacing:4px;margin:8px 0}",
   ".status{text-align:center;font-size:18px;font-weight:700}",
   ".status.cancelled{color:#b3261e}",
@@ -645,21 +648,45 @@ function orderScriptHtml(lang: Lang): string {
     "  body.contact=contact;",
     "  body.requested_text=reqText;",
     "  if(note){body.note=note;}",
+    // M2.10 — Turnstile: read the token the widget injected (the hidden
+    // input cf-turnstile-response, or the explicit API as a fallback).
+    // Without a token there is no point sending the order — the server
+    // would 400 it. Tokens are single-use, so the widget is reset
+    // after every submit attempt (success or failure).
+    "  var turnstileToken='';",
+    "  var turnstileInput=document.querySelector('input[name=\"cf-turnstile-response\"]');",
+    "  if(turnstileInput){turnstileToken=turnstileInput.value;}",
+    "  if(!turnstileToken&&window.turnstile&&window.turnstile.getResponse){try{turnstileToken=window.turnstile.getResponse()||'';}catch(e){turnstileToken='';}}",
+    `  if(!turnstileToken){errorEl.textContent=${jsStr(t.turnstileRequired)};return;}`,
+    "  body.turnstileToken=turnstileToken;",
     `  checkoutBtn.disabled=true;checkoutBtn.textContent=${jsStr(t.submitting)};`,
     "  fetch('/api/orders',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})",
     "    .then(function(res){return res.json().then(function(data){return {status:res.status,data:data};});})",
     "    .then(function(out){",
+    "      if(window.turnstile&&window.turnstile.reset){try{window.turnstile.reset();}catch(e){}}",
     "      if(out.status===201||out.status===200){window.location.href=out.data.lookup_url;return;}",
     `      if(out.status===429){errorEl.textContent=${jsStr(t.busy)};}`,
+    `      else if(out.data&&out.data.error==='TURNSTILE_REQUIRED'){errorEl.textContent=${jsStr(t.turnstileRequired)};}`,
+    `      else if(out.data&&out.data.error==='TURNSTILE_FAILED'){errorEl.textContent=${jsStr(t.turnstileFailed)};}`,
+    `      else if(out.data&&out.data.error==='TURNSTILE_UNAVAILABLE'){errorEl.textContent=${jsStr(t.turnstileUnavailable)};}`,
     `      else{errorEl.textContent=(out.data&&out.data.message)||${jsStr(t.orderFailed)};}`,
     `      checkoutBtn.disabled=false;checkoutBtn.textContent=${jsStr(t.submitOrder)};`,
     "    })",
-    `    .catch(function(){errorEl.textContent=${jsStr(t.networkError)};checkoutBtn.disabled=false;checkoutBtn.textContent=${jsStr(t.submitOrder)};});`,
+    `    .catch(function(){if(window.turnstile&&window.turnstile.reset){try{window.turnstile.reset();}catch(e){}}errorEl.textContent=${jsStr(t.networkError)};checkoutBtn.disabled=false;checkoutBtn.textContent=${jsStr(t.submitOrder)};});`,
     "});",
     "renderCart();",
     "})();",
   ].join("\n");
   return `<script>${js}</script>`;
+}
+
+/** Turnstile widget loader (M2.10): Cloudflare's script, async + defer,
+ *  placed at the end of <body> via pageShell's extraBody — after the
+ *  checkout form, so the widget div already exists when it runs.
+ *  (Page scripts must never go through extraHead: M2.1.2 — inline
+ *  scripts there ran before <body> existed and no handlers attached.) */
+function turnstileScriptHtml(): string {
+  return '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>';
 }
 
 /** Compact order page (`/order`, M2.3): menu + cart + checkout only.
@@ -717,13 +744,17 @@ export function renderOrderPage(
     `<label for="contact">${esc(t.contactLabel)} <span class="req">*</span></label><input type="tel" id="contact" maxlength="11" inputmode="numeric" pattern="1[3-9][0-9]{9}" placeholder="${esc(t.contactPlaceholder)}" required>` +
     `<label for="requested_text">${esc(t.timeLabel)} <span class="req">*</span></label><input type="time" id="requested_text" required>` +
     `<label for="note">${esc(t.orderNoteLabel)}</label><textarea id="note" maxlength="500"></textarea>` +
+    // M2.10: Turnstile widget (Managed mode is the default — no
+    // data-theme/data-size needed). The widget injects the hidden
+    // cf-turnstile-response input the submit handler reads.
+    `<div class="cf-turnstile" data-sitekey="${esc(TURNSTILE_SITE_KEY)}"></div>` +
     `<div id="order-error" role="alert"></div>` +
     `</form></section></main>` +
     `<div id="cart"><div id="cart-lines"></div><div class="total" id="cart-total"></div>` +
     `<button type="submit" form="checkout-form" class="checkout-btn" id="checkout-btn" disabled>${esc(t.submitOrder)}</button></div>` +
     `<script type="application/json" id="menu-data">${menuJson}</script>` +
     orderScriptHtml(lang);
-  return pageShell(config, t.orderTitle, body, "", "", lang);
+  return pageShell(config, t.orderTitle, body, "", turnstileScriptHtml(), lang);
 }
 
 export function renderLookupPage(

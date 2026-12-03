@@ -55,6 +55,10 @@ export interface CreateOrderRequest {
   requested_text?: string;
   fulfillment_fields?: Record<string, string>;
   note?: string;
+  /** Cloudflare Turnstile token from the checkout widget (M2.10).
+   *  Verified server-side before the order is created; not part of
+   *  the stored order. */
+  turnstileToken?: string;
 }
 
 /** Field length caps (defence against oversized bodies; the 1 MB body cap

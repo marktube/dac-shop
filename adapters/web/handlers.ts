@@ -46,6 +46,10 @@ import {
   type DisplayProduct,
 } from "./render.ts";
 import { handleAssetRequest, type R2BucketLike } from "./assets.ts";
+import {
+  TurnstileUnavailableError,
+  verifyTurnstileToken,
+} from "./turnstile.ts";
 
 const MAX_BODY_BYTES = 1_000_000;
 
@@ -53,6 +57,14 @@ export interface HandlerOptions {
   now?: () => number;
   /** R2 bucket for /assets/* (undefined = no storage configured: 404). */
   assets?: R2BucketLike;
+  /** Cloudflare Turnstile secret (Worker Secret TURNSTILE_SECRET_KEY,
+   *  M2.10). Absent in tests unless the test sets it — and an order
+   *  submitted without it configured fails closed (500), never skips
+   *  verification. */
+  turnstileSecret?: string;
+  /** Turnstile verifier override (tests inject a stub so no network
+   *  call happens; production uses the real siteverify call). */
+  turnstileVerify?: (token: string) => Promise<boolean>;
 }
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -188,6 +200,7 @@ async function handleCreateOrder(
   config: ShopConfig,
   menu: MenuIndex,
   nowMs: number,
+  opts: HandlerOptions = {},
 ): Promise<Response> {
   let body: unknown;
   try {
@@ -202,6 +215,32 @@ async function handleCreateOrder(
   } catch (e) {
     if (e instanceof OrderRequestError) return errorJson("INVALID_REQUEST", e.message, 400);
     throw e;
+  }
+  // M2.10 — Turnstile: the token is verified before the order is
+  // created (and before pricing / idempotency / limits, so a bot never
+  // gets past this gate). Fail closed at every step: a missing token
+  // or a rejected token is a 400; a missing secret or an unreachable
+  // siteverify endpoint is a 500 and no order is created.
+  const turnstileToken = req.turnstileToken;
+  if (typeof turnstileToken !== "string" || turnstileToken.length === 0) {
+    return errorJson("TURNSTILE_REQUIRED", "请完成人机验证。", 400);
+  }
+  if (!opts.turnstileSecret) {
+    return errorJson("TURNSTILE_UNAVAILABLE", "人机验证服务未配置，请稍后再试。", 500);
+  }
+  let verified: boolean;
+  try {
+    verified = opts.turnstileVerify
+      ? await opts.turnstileVerify(turnstileToken)
+      : await verifyTurnstileToken(turnstileToken, opts.turnstileSecret);
+  } catch (e) {
+    if (e instanceof TurnstileUnavailableError) {
+      return errorJson("TURNSTILE_UNAVAILABLE", "人机验证服务暂时不可用，请稍后再试。", 500);
+    }
+    throw e;
+  }
+  if (!verified) {
+    return errorJson("TURNSTILE_FAILED", "人机验证未通过，请重试。", 400);
   }
   if (!config.fulfillmentModes.includes(req.fulfillment_mode)) {
     return errorJson(
@@ -453,7 +492,7 @@ export async function handleWebRequest(
     if (method === "POST" && path === "/api/orders") {
       const config = await loadShopConfig(db);
       const rows = await db.listProducts();
-      return handleCreateOrder(request, db, config, buildMenuIndex(rows), nowMs);
+      return handleCreateOrder(request, db, config, buildMenuIndex(rows), nowMs, opts);
     }
     const lookupMatch = /^\/o\/([A-Za-z0-9_-]+)$/.exec(path);
     if (method === "GET" && lookupMatch) {

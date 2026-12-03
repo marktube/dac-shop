@@ -68,7 +68,13 @@ function formReq(path: string, fields: Record<string, string>): Request {
 }
 
 async function callWeb(db: MemoryShopDb, request: Request, nowMs: number = NOW): Promise<CallResult> {
-  const res = await handleWebRequest(request, db, { now: () => nowMs });
+  // M2.10: Turnstile stub — the order POST in this file carries a token
+  // and verification always passes.
+  const res = await handleWebRequest(request, db, {
+    now: () => nowMs,
+    turnstileSecret: "test-secret",
+    turnstileVerify: async () => true,
+  });
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
   try {
@@ -118,6 +124,8 @@ async function placeOrder(db: MemoryShopDb, uuid: string): Promise<CallResult> {
       customer_name: "阿超",
       contact: "13800000000",
       requested_text: "15:30",
+      // M2.10: Turnstile token (the stub verifier in callWeb() accepts it).
+      turnstileToken: "test-token",
     }),
   );
 }

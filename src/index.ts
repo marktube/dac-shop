@@ -39,6 +39,10 @@ interface ShopEnv {
   WECHAT_GH_ID?: string;
   /** Secret for HMAC(openid) (Worker Secret, M4). */
   OPENID_HMAC_SECRET?: string;
+  /** Cloudflare Turnstile secret key (Worker Secret, M2.10) — the
+   *  site key is public and lives in adapters/web/turnstile.ts; the
+   *  secret is set by the owner in the dashboard and never in code. */
+  TURNSTILE_SECRET_KEY?: string;
 }
 
 export default {
@@ -67,6 +71,9 @@ export default {
       };
       return handleAdminRequest(request, db, adminEnv);
     }
-    return handleWebRequest(request, db, { assets: env.ASSETS as R2BucketLike | undefined });
+    return handleWebRequest(request, db, {
+      assets: env.ASSETS as R2BucketLike | undefined,
+      turnstileSecret: env.TURNSTILE_SECRET_KEY,
+    });
   },
 };

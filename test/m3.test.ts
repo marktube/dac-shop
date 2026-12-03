@@ -110,7 +110,13 @@ async function callWeb(
   request: Request,
   nowMs: number = NOW,
 ): Promise<CallResult> {
-  const res = await handleWebRequest(request, db, { now: () => nowMs });
+  // M2.10: Turnstile stub — placeOrder() carries a token and
+  // verification always passes.
+  const res = await handleWebRequest(request, db, {
+    now: () => nowMs,
+    turnstileSecret: "test-secret",
+    turnstileVerify: async () => true,
+  });
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
   try {
@@ -156,6 +162,8 @@ async function placeOrder(
       contact: "13800000000",
       fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
+      // M2.10: Turnstile token (the stub verifier in callWeb() accepts it).
+      turnstileToken: "test-token",
     }),
     nowMs,
   );
@@ -589,10 +597,16 @@ test("m3: outbox delivery via real SQL — sent, failed, and no-webhook cases", 
         contact: "13800000000",
         fulfillment_fields: { desk_no: "1608" },
         requested_text: "15:30",
+        // M2.10: Turnstile token (the stub verifier below accepts it).
+        turnstileToken: "test-token",
       }),
     }),
     db,
-    { now: () => NOW },
+    {
+      now: () => NOW,
+      turnstileSecret: "test-secret",
+      turnstileVerify: async () => true,
+    },
   );
   assert.equal(res.status, 201, await res.text());
   assert.equal(await db.countPendingOutbox(), 1);

@@ -52,7 +52,14 @@ async function call(
   request: Request,
   nowMs: number = NOW,
 ): Promise<{ status: number; json: Record<string, unknown> | null; text: string }> {
-  const res = await handleWebRequest(request, db, { now: () => nowMs });
+  const res = await handleWebRequest(request, db, {
+    now: () => nowMs,
+    // M2.10: Turnstile stub — every order POST in this file carries a
+    // token (see ORDER_BODY) and verification always passes, so the
+    // pre-Turnstile behaviour under test is unchanged.
+    turnstileSecret: "test-secret",
+    turnstileVerify: async () => true,
+  });
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
   try {
@@ -75,6 +82,8 @@ const ORDER_BODY = {
   customer_name: "阿超",
   contact: "13800000000",
   requested_text: "15:30",
+  // M2.10: Turnstile token (the stub verifier in call() accepts it).
+  turnstileToken: "test-token",
 };
 
 test("m2: health probe returns ok", async () => {

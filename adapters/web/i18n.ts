@@ -43,6 +43,12 @@ export interface UiStrings {
   invalidContact: string;
   invalidName: string;
   invalidTime: string;
+  /** Turnstile (M2.10): token empty at submit — the widget was not solved yet. */
+  turnstileRequired: string;
+  /** Turnstile (M2.10): the server rejected the token. */
+  turnstileFailed: string;
+  /** Turnstile (M2.10): verification service unavailable (fail closed). */
+  turnstileUnavailable: string;
   busy: string;
   orderFailed: string;
   networkError: string;
@@ -95,6 +101,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     invalidContact: "联系方式必须是 11 位大陆手机号。",
     invalidName: "称呼最多 20 个字符，且不能包含不可打印字符。",
     invalidTime: "请选择取餐 / 送达时间（精确到分钟）。",
+    turnstileRequired: "请完成人机验证。",
+    turnstileFailed: "人机验证未通过，请重试。",
+    turnstileUnavailable: "人机验证服务暂时不可用，请稍后再试。",
     busy: "现在太忙了，稍后再试。",
     orderFailed: "下单失败，请重试。",
     networkError: "网络异常，请重试。",
@@ -140,6 +149,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     invalidContact: "Contact must be an 11-digit mainland mobile number.",
     invalidName: "Name must be at most 20 printable characters.",
     invalidTime: "Select a pickup / delivery time (to the minute).",
+    turnstileRequired: "Please complete the human verification.",
+    turnstileFailed: "Human verification failed — please try again.",
+    turnstileUnavailable: "Human verification is temporarily unavailable — please try again later.",
     busy: "We are busy right now — please try again later.",
     orderFailed: "Order failed — please try again.",
     networkError: "Network error — please try again.",

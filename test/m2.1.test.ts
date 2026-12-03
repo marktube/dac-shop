@@ -88,7 +88,15 @@ async function callWeb(
   nowMs: number = NOW,
   assets?: R2BucketLike,
 ): Promise<CallResult> {
-  const res = await handleWebRequest(request, db, { now: () => nowMs, assets });
+  // M2.10: Turnstile stub — every order POST in this file carries a
+  // token and verification always passes, so the pre-Turnstile
+  // behaviour under test is unchanged.
+  const res = await handleWebRequest(request, db, {
+    now: () => nowMs,
+    assets,
+    turnstileSecret: "test-secret",
+    turnstileVerify: async () => true,
+  });
   const text = await res.text();
   let json: Record<string, unknown> | null = null;
   try {
@@ -146,6 +154,8 @@ async function placeOrder(
       customer_name: "阿超",
       contact: "13800000000",
       requested_text: "15:30",
+      // M2.10: Turnstile token (the stub verifier in callWeb() accepts it).
+      turnstileToken: "test-token",
     }),
     nowMs,
   );
@@ -159,6 +169,8 @@ const ORDER_BODY = {
   customer_name: "阿超",
   contact: "13800000000",
   requested_text: "15:30",
+  // M2.10: Turnstile token (the stub verifier in callWeb() accepts it).
+  turnstileToken: "test-token",
 };
 
 // --- FIX 1: product images -------------------------------------------------
