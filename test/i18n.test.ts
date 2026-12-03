@@ -56,7 +56,7 @@ async function get(db: MemoryShopDb, path: string): Promise<{ status: number; te
   return { status: res.status, text: await res.text() };
 }
 
-const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "杨扬", "郑立勋", "Muse"];
+const TEAM_NAMES = ["刘彦超", "周怀康", "李茜茜", "陈业昕", "赵若男", "钱晨", "蒋婷", "张凯瑞", "吴雯玥", "杨扬", "郑立勋", "刘欣欣", "Muse"];
 
 test("showcase: / defaults to Chinese, hero + intro + team + menu views, no ordering", async () => {
   const db = seedDb();
