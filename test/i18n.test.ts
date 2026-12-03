@@ -72,6 +72,9 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   for (const label of ["首页", "关于我们", "菜单", "去点单"]) {
     assert.ok(out.text.includes(label), `missing nav label: ${label}`);
   }
+  // The heading above the team list is 团队-家人们, distinct from the
+  // nav label 关于我们.
+  assert.ok(out.text.includes("<h2>团队-家人们</h2>"), "team view heading is 团队-家人们");
   // Hero image from R2, with the intro overlaid on it.
   assert.ok(out.text.includes('src="/assets/images/882902a0ed6b-brand_img_03.webp"'), "hero image");
   // M2.12: desktop gets the landscape hero via a <picture> source
@@ -135,6 +138,7 @@ test("showcase: /?lang=en renders the English showcase", async () => {
   assert.match(out.text, /<html lang="en">/);
   for (const s of [
     "Home", "About Us", "Menu", "Order now", "About the Café",
+    "Team — Family",
     "Noticeably uplifting, P &lt; 0.01", "Opening hours",
     "Geisha Lab", "Light-Roast Geisha Sparkling Iced Americano",
     "Chairman", "Guest Latte Artist", "Marketing Director",
