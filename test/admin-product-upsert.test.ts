@@ -29,7 +29,7 @@ async function loginOwner(db: ReturnType<typeof liveDb>): Promise<{ cookie: stri
   const cookie = res.headers.get("set-cookie") ?? "";
   const m = /admin_session=([^;]+)/.exec(cookie);
   assert.ok(m, "login should set a session cookie");
-  const token = decodeURIComponent(m[1]);
+  const token = decodeURIComponent(m[1] as string);
   return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
