@@ -20,6 +20,56 @@ export interface TeamMember {
   referralCode?: string;
 }
 
+/** AI long-answer configuration (M6, DESIGN.md §9). All keys live in the
+ *  settings table (`ai.*`) and are optional — the defaults below apply
+ *  when a key is absent, so a fresh deployment works with no AI setup
+ *  beyond the Workers AI binding in wrangler.toml. */
+export interface AiConfig {
+  /** Kill switch: when false, long questions get a polite "paused" reply
+   *  instead of queueing (settings `ai.enabled`, "1" = on). */
+  enabled: boolean;
+  /** Provider id (settings `ai.provider`). M6 only ships "workers-ai";
+   *  a future OpenAI-compatible provider slots in beside it. */
+  provider: string;
+  /** Primary text model (settings `ai.text_model`). */
+  textModel: string;
+  /** Fallback text model, tried once when the primary fails
+   *  (settings `ai.fallback_model`). */
+  fallbackModel: string;
+  /** System-prompt template (settings `ai.system_prompt`); rendered
+   *  with {{brand_name}} and {{menu}} — never a hardcoded shop name. */
+  systemPrompt: string;
+  /** Per-sender AI answers per shop-local day (settings
+   *  `ai.per_sender_daily_cap`). */
+  perSenderDailyCap: number;
+  /** AI answers per shop-local day across all senders (settings
+   *  `ai.daily_cap`). */
+  dailyCap: number;
+  /** User-initiated retries allowed per failed answer (settings
+   *  `ai.max_retries_per_answer`). */
+  maxRetriesPerAnswer: number;
+}
+
+/** Neutral system-prompt template (DESIGN.md §2.2, §9): the shop's name
+ *  and menu are rendered in at call time — this text names no shop. */
+export const DEFAULT_AI_SYSTEM_PROMPT =
+  "You are the customer-service assistant of {{brand_name}}. " +
+  "Answer the customer's question concisely and helpfully, in the customer's language. " +
+  "Use the menu below when the question is about products or prices — never invent a price, " +
+  "a product, or availability that is not listed. If you do not know the answer, say so honestly instead of guessing.\n\n" +
+  "Menu:\n{{menu}}";
+
+export const DEFAULT_AI_CONFIG: AiConfig = {
+  enabled: true,
+  provider: "workers-ai",
+  textModel: "@cf/qwen/qwen3-8b-27b",
+  fallbackModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  systemPrompt: DEFAULT_AI_SYSTEM_PROMPT,
+  perSenderDailyCap: 10,
+  dailyCap: 100,
+  maxRetriesPerAnswer: 2,
+};
+
 export interface ShopConfig {
   brandName: string;
   brandNameEn: string;
@@ -71,6 +121,8 @@ export interface ShopConfig {
    * hardcoded in code — see DESIGN.md §2.2.
    */
   publicBaseUrl: string;
+  /** AI long-answer configuration (M6, DESIGN.md §9). */
+  ai: AiConfig;
 }
 
 /** Generic fulfilment-mode labels (framework UI copy, not shop identity). */
@@ -125,6 +177,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   limits: {},
   paused: false,
   publicBaseUrl: "",
+  ai: { ...DEFAULT_AI_CONFIG },
 };
 
 function parseModes(raw: string | null): string[] | null {
@@ -252,6 +305,18 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     },
     paused: pick("shop.paused") === "1",
     publicBaseUrl: pick("shop.public_base_url") ?? "",
+    ai: {
+      enabled: pick("ai.enabled") !== "0",
+      provider: pick("ai.provider") ?? DEFAULT_AI_CONFIG.provider,
+      textModel: pick("ai.text_model") ?? DEFAULT_AI_CONFIG.textModel,
+      fallbackModel: pick("ai.fallback_model") ?? DEFAULT_AI_CONFIG.fallbackModel,
+      systemPrompt: pick("ai.system_prompt") ?? DEFAULT_AI_CONFIG.systemPrompt,
+      perSenderDailyCap:
+        parsePositiveInt(pick("ai.per_sender_daily_cap")) ?? DEFAULT_AI_CONFIG.perSenderDailyCap,
+      dailyCap: parsePositiveInt(pick("ai.daily_cap")) ?? DEFAULT_AI_CONFIG.dailyCap,
+      maxRetriesPerAnswer:
+        parsePositiveInt(pick("ai.max_retries_per_answer")) ?? DEFAULT_AI_CONFIG.maxRetriesPerAnswer,
+    },
   };
 }
 

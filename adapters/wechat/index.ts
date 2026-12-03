@@ -10,12 +10,22 @@ import { clientIp } from "../web/auth.ts";
 import { loadShopConfig, DEFAULT_CONFIG, type ShopConfig } from "../web/config.ts";
 import {
   DbConflictError,
+  shopDayStartMs,
   type AiTaskInput,
   type AnswerInput,
   type ShopDb,
   type WxMessageInput,
 } from "../web/db.ts";
 import { esc, pageShell, renderErrorPage } from "../web/render.ts";
+import { buildSystemPrompt } from "../ai/prompt.ts";
+import {
+  AI_INLINE_TIMEOUT_MS,
+  providerFromBinding,
+  withTimeout,
+  type AiBindingLike,
+  type AiProvider,
+} from "../ai/workersai.ts";
+import type { AiQueueMessage } from "../ai/consumer.ts";
 import { generateLookupTokenHex, hashToken, hmacIdentifier } from "../../core/identity.ts";
 import {
   buildEncryptedReplyEnvelope,
@@ -45,7 +55,33 @@ export interface WechatHandlerOptions {
   now?: () => number;
   /** Overrides the module-level 60/min limiter (tests inject a fresh one). */
   limiter?: RequestRateLimiter;
+  /** Workers AI binding (production: env.AI). The handler builds the
+   *  provider from the live config (model IDs are settings). */
+  aiBinding?: AiBindingLike | null;
+  /** Ready provider (tests inject a stub); wins over aiBinding. */
+  aiProvider?: AiProvider | null;
+  /** Queue for long-answer tasks (production: env.AI_QUEUE). A failed
+   *  send is logged, never fatal to the WeChat reply. */
+  queue?: QueueSender | null;
 }
+
+/** Structural type of a Cloudflare Queue producer binding
+ *  (`env.AI_QUEUE.send`). Only `send` is used here. */
+export interface QueueSender {
+  send(body: unknown): Promise<void>;
+}
+
+/** Max answer body stored (consumer and inline share the cap). */
+const MAX_ANSWER_BODY_CHARS = 4_000;
+/** Kill-switch reply: AI is off, so no answer/task rows are created. */
+const AI_PAUSED_REPLY = "AI 回答已暂停，欢迎到店咨询。";
+/** Daily-cap reply: per-sender and global caps share one message (the
+ *  user cannot tell which cap fired, and should not need to). */
+const AI_CAP_REPLY = "今天的 AI 回答次数用完了，明天再来问我吧。";
+/** AI-output label (DESIGN.md §9.1: AI content must be labelled per
+ *  China's AI labelling rules). Shown on the /a/ page and appended to
+ *  inline AI replies in chat. */
+export const AI_GENERATED_LABEL = "本回答由 AI 生成，仅供参考。";
 
 const MAX_BODY_BYTES = 1_000_000;
 /** WeChat retries a message whose CreateTime is older than this. */
@@ -181,6 +217,17 @@ function placeholderReply(publicBase: string, token: string): string {
   return `正在为你查阅 ☕ 完整回答稍后点此查看：${answerUrl(publicBase, token)}`;
 }
 
+/** True when a message takes the free-text long-answer path (DESIGN.md
+ *  §4.2): a text message that is neither a short command nor 今日订单.
+ *  The kill switch and daily caps are checked for exactly these
+ *  messages, before any answer/task rows are written. */
+export function isLongAnswerText(message: ParsedWechatMessage, content: string): boolean {
+  if (message.msgType !== "text") return false;
+  const command = normalizeCommand(content.trim());
+  if (command === "今日订单") return false;
+  return !(SHORT_COMMANDS as readonly string[]).includes(command);
+}
+
 interface ReplyPlan {
   /** Plaintext reply XML, or the literal "success" for no-reply deliveries. */
   replyBody: string;
@@ -196,6 +243,9 @@ function planReply(
   publicBase: string,
   openidHash: string,
   nowMs: number,
+  /** "disabled" (kill switch) or "capped" (daily cap): the free-text
+   *  branch replies politely and creates no answer/task rows. */
+  blocked: "disabled" | "capped" | null = null,
 ): ReplyPlan {
   const replyXml = (text: string, createTimeSeconds: number): string =>
     buildReplyXml(message.fromUserName, message.toUserName, createTimeSeconds, text);
@@ -250,9 +300,20 @@ function planReply(
     }
   }
 
-  // Free text: long-answer path (link mode B, DESIGN.md §4.2). The
-  // answer itself is produced in M6 — M4 writes the pending row + task
-  // and replies with the placeholder + link immediately.
+  // Free text: long-answer path (link mode B, DESIGN.md §4.2). A
+  // blocked question (kill switch / daily cap) gets a polite reply
+  // and creates no answer/task rows. Otherwise the answer is produced
+  // in M6 — the inline attempt runs in handlePost after the batch,
+  // and the queue consumer handles whatever the inline attempt does
+  // not finish.
+  if (blocked !== null) {
+    return {
+      replyBody: replyXml(blocked === "disabled" ? AI_PAUSED_REPLY : AI_CAP_REPLY, Math.floor(nowMs / 1000)),
+      status: "replied",
+      answer: null,
+      task: null,
+    };
+  }
   const token = generateLookupTokenHex();
   const tokenHash = hashToken(token);
   const question = sanitizeStoredText(text);
@@ -414,7 +475,34 @@ async function handlePost(
 
   const config = await loadShopConfig(db);
   const publicBase = resolvePublicBaseUrl(config, request);
-  const plan = planReply(message, message.content ?? "", config, publicBase, openidHash, nowMs);
+
+  // Kill switch + daily caps apply only to the free-text long-answer
+  // path (M6). They are checked BEFORE any answer/task rows are
+  // written, so a blocked question leaves no pending row behind.
+  let blocked: "disabled" | "capped" | null = null;
+  let provider: AiProvider | null = null;
+  if (isLongAnswerText(message, message.content ?? "")) {
+    if (!config.ai.enabled) {
+      blocked = "disabled";
+    } else {
+      const dayStart = shopDayStartMs(nowMs, config.timezone);
+      const [perSender, global] = await Promise.all([
+        db.countAnswersCreatedSince(openidHash, dayStart),
+        db.countAnswersCreatedSince(null, dayStart),
+      ]);
+      if (
+        perSender >= config.ai.perSenderDailyCap ||
+        global >= config.ai.dailyCap
+      ) {
+        blocked = "capped";
+      }
+    }
+    if (!blocked) {
+      provider = opts.aiProvider ?? providerFromBinding(opts.aiBinding ?? null, config.ai);
+    }
+  }
+
+  const plan = planReply(message, message.content ?? "", config, publicBase, openidHash, nowMs, blocked);
   const row: WxMessageInput = {
     msg_id: msgId,
     dedup_key: dedupKey,
@@ -443,8 +531,79 @@ async function handlePost(
     throw e;
   }
 
-  if (plan.replyBody === "success") return textResponse("success");
-  return encryptReply(plan.replyBody, env, key, nowSeconds);
+  // Long-answer path (M6): try to generate inline first (~3s, DESIGN.md
+  // §4.2). A fast answer is marked ready and replied with directly
+  // (labelled as AI-generated); the stored reply is rewritten to the
+  // same text so a WeChat retry replays it, not the placeholder. When
+  // the inline attempt does not finish in time — or there is no
+  // provider — the placeholder stands and the task goes to the queue.
+  let replyBody = plan.replyBody;
+  if (plan.answer && plan.task) {
+    if (provider) {
+      const inline = await tryInlineAnswer(db, config, provider, plan.task.question);
+      if (inline !== null) {
+        await db.finishAiAnswer(plan.answer.token_hash, { status: "ready", body: inline.body }, nowMs);
+        replyBody = buildReplyXml(
+          message.fromUserName,
+          message.toUserName,
+          nowSeconds,
+          `${inline.body}\n${AI_GENERATED_LABEL}`,
+        );
+        await db.updateWxMessageReplyBody(dedupKey, replyBody).catch(() => undefined);
+      } else {
+        await sendAiTaskToQueue(opts.queue, plan.task);
+      }
+    } else {
+      await sendAiTaskToQueue(opts.queue, plan.task);
+    }
+  }
+
+  if (replyBody === "success") return textResponse("success");
+  return encryptReply(replyBody, env, key, nowSeconds);
+}
+
+/** Sends one long-answer task to the queue (a no-op when no queue is
+ *  configured). A send failure is logged, never fatal to the WeChat
+ *  reply — the task stays pending and the cron sweep fails it if the
+ *  queue message was truly lost. */
+async function sendAiTaskToQueue(
+  queue: QueueSender | null | undefined,
+  task: AiTaskInput,
+): Promise<void> {
+  if (!queue) return;
+  const body: AiQueueMessage = { task_id: task.task_id, answer_id: task.answer_id };
+  try {
+    await queue.send(body);
+  } catch (e) {
+    console.error("WeChat callback: failed to send AI task to queue:", e);
+  }
+}
+
+/** One inline generation attempt (~3s). Returns the trimmed body on
+ *  success, null on any failure (timeout, provider error, empty
+ *  response, or a prompt that could not be built). The caller falls
+ *  back to the placeholder + queue. */
+async function tryInlineAnswer(
+  db: ShopDb,
+  config: ShopConfig,
+  provider: AiProvider,
+  question: string,
+): Promise<{ body: string } | null> {
+  let system: string;
+  try {
+    system = await buildSystemPrompt(db, config);
+  } catch {
+    return null;
+  }
+  try {
+    const text = await withTimeout(
+      (signal) => provider.generateText({ system, question, signal }),
+      AI_INLINE_TIMEOUT_MS,
+    );
+    return { body: text.slice(0, MAX_ANSWER_BODY_CHARS) };
+  } catch {
+    return null;
+  }
 }
 
 /** Main WeChat entry: GET verification + POST callback on /wechat. */
@@ -523,20 +682,109 @@ export async function handleAnswerPage(
     );
   }
   if (row.status === "failed") {
-    // Retry (POST-only, failed-only, capped) lands in M6 with the Queue
-    // consumer; M4 only shows the failure and points back to the account.
+    // Retry (POST-only, failed-only, capped) — the button posts to
+    // /a/:token/retry, handled by handleAnswerRetry. When the retry
+    // allowance is used up, the page says so instead of offering a
+    // button nobody can press.
+    const remaining = config.ai.maxRetriesPerAnswer - (row.retry_count ?? 0);
+    const retryBlock =
+      remaining > 0
+        ? `<form method="post" action="/a/${token}/retry"><button type="submit">重新生成</button></form>` +
+          `<p class="muted">还可以重试 ${remaining} 次。</p>`
+        : `<p class="muted">重试次数已用完，请重新向公众号提问。</p>`;
     return html(
       "<div class=\"center\"><h2>答案生成失败</h2>" +
-        "<p>请重新向公众号提问。</p></div>",
+        retryBlock +
+        "</div>",
       200,
     );
   }
-  // Ready: show the stored body (escaped, line breaks kept).
+  // Ready: show the stored body (escaped, line breaks kept), labelled
+  // as AI-generated (DESIGN.md §9.1).
   await db.bumpAnswerViewCount(hashToken(token)).catch(() => undefined);
   const body = (row.body ?? "").split("\n").map((line) => esc(line)).join("<br>");
   return html(
-    `<div><h2>回答</h2><p>${body}</p></div>` +
+    `<div><h2>回答</h2><p>${body}</p><p class="muted">${AI_GENERATED_LABEL}</p></div>` +
       (row.question ? `<p class=\"muted\">问题：${esc(row.question)}</p>` : ""),
     200,
   );
+}
+
+// --- Long-answer retry (POST /a/:token/retry, M6) --------------------------
+
+/** POST /a/:token/retry — re-queues a failed answer. POST-only (a GET
+ *  on this path is 405), failed-only, and capped at
+ *  ai.max_retries_per_answer per answer. A successful retry resets the
+ *  answer + task to pending and sends one queue message, then redirects
+ *  (303) back to the /a/ page, which shows the generating state. */
+export async function handleAnswerRetry(
+  request: Request,
+  db: ShopDb,
+  opts: WechatHandlerOptions = {},
+): Promise<Response> {
+  const nowMs = opts.now ? opts.now() : Date.now();
+  const token = new URL(request.url).pathname.replace(/^\/a\//, "").replace(/\/retry$/, "");
+  let config: ShopConfig = DEFAULT_CONFIG;
+  try {
+    config = await loadShopConfig(db);
+  } catch {
+    // Config is cosmetic for the error pages; a DB failure must not
+    // hide the retry outcome below (the row reads will fail instead).
+  }
+  const error = (status: number, message: string): Response =>
+    new Response(renderErrorPage(config, status, message), {
+      status,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  if (request.method.toUpperCase() !== "POST") {
+    return error(405, "请使用重新生成按钮重试");
+  }
+  if (!ANSWER_TOKEN_RE.test(token)) {
+    return error(404, "答案不存在或已过期");
+  }
+  let row: Awaited<ReturnType<ShopDb["getAnswerByTokenHash"]>>;
+  try {
+    row = await db.getAnswerByTokenHash(hashToken(token));
+  } catch (e) {
+    console.error("handleAnswerRetry failed:", e);
+    return error(500, "服务器开小差了，请稍后再试");
+  }
+  if (!row || row.expires_at <= nowMs) {
+    return error(404, "答案不存在或已过期");
+  }
+  if (row.status !== "failed") {
+    return error(409, "该答案当前不可重试");
+  }
+  if ((row.retry_count ?? 0) >= config.ai.maxRetriesPerAnswer) {
+    return error(409, "重试次数已用完，请重新向公众号提问");
+  }
+  if (!config.ai.enabled) {
+    return error(409, "AI 回答已暂停，无法重试");
+  }
+  const task = await db.getAiTaskByAnswerId(row.token_hash).catch(() => null);
+  if (!task) {
+    return error(409, "该答案当前不可重试");
+  }
+  await db.resetAnswerForRetry(row.token_hash, nowMs);
+  await sendAiTaskToQueue(opts.queue, task);
+  return new Response(null, {
+    status: 303,
+    headers: { location: `/a/${token}` },
+  });
+}
+
+/** Dispatcher for /a/*: GET /a/:token renders the answer page, POST
+ *  /a/:token/retry retries a failed answer, anything else is 405. */
+export async function handleAnswerRequest(
+  request: Request,
+  db: ShopDb,
+  opts: WechatHandlerOptions = {},
+): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  if (path.endsWith("/retry")) return handleAnswerRetry(request, db, opts);
+  if (request.method.toUpperCase() === "GET") return handleAnswerPage(request, db, opts);
+  return new Response(renderErrorPage(DEFAULT_CONFIG, 405, "方法不允许"), {
+    status: 405,
+    headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+  });
 }

@@ -131,6 +131,7 @@ function makeLiveDb(): LiveDb {
   raw.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
+  raw.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
   return { raw, db: new D1ShopDb(new SqliteD1(raw)) };
 }
@@ -383,7 +384,7 @@ test("m4: rate limit — the 61st callback in a minute is 429", async () => {
   assert.equal(lastStatus, 429);
 });
 
-test("m4: /a/:token — unknown 404, expired 404, ready shows body + bumps views, failed has no retry", async () => {
+test("m4: /a/:token — unknown 404, expired 404, ready shows body + bumps views + AI label, failed shows retry form (M6)", async () => {
   const { raw, db } = makeLiveDb();
   const missing = await handleAnswerPage(new Request("https://shop.example/a/" + "a".repeat(32)), db, {
     now: () => NOW_MS,
@@ -410,7 +411,9 @@ test("m4: /a/:token — unknown 404, expired 404, ready shows body + bumps views
     now: () => NOW_MS,
   });
   assert.equal(ready1.status, 200);
-  assert.match(await ready1.text(), /拿铁 18 元/);
+  const readyHtml = await ready1.text();
+  assert.match(readyHtml, /拿铁 18 元/);
+  assert.match(readyHtml, /本回答由 AI 生成/);
   const ready2 = await handleAnswerPage(new Request(`https://shop.example/a/${token}`), db, {
     now: () => NOW_MS,
   });
@@ -427,7 +430,10 @@ test("m4: /a/:token — unknown 404, expired 404, ready shows body + bumps views
   assert.equal(failed.status, 200);
   const failedHtml = await failed.text();
   assert.match(failedHtml, /生成失败/);
-  assert.doesNotMatch(failedHtml, /<form[^>]*retry/i);
+  // M6: the failed state carries the retry form (POST-only, failed-only,
+  // capped) — the detailed retry rules are tested in test/m6.test.ts.
+  assert.match(failedHtml, /<form method="post" action="\/a\/[0-9a-f]{32}\/retry">/);
+  assert.match(failedHtml, /还可以重试 2 次/);
 });
 
 test("m4: sanitizeStoredText redacts long digit runs and truncates", () => {

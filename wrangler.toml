@@ -28,3 +28,27 @@ bucket_name = "dac-shop-assets"
 [[queues.producers]]
 binding = "AI_QUEUE"
 queue = "dac-shop-ai"
+
+# Queue consumer for long AI answers (M6). Small batches: one message
+# can take up to ~4 minutes (60s timeout + 2 backoff retries), so a
+# large batch would risk the consumer's runtime budget. max_retries = 2
+# is the queue-level safety net for consumer crashes; the consumer
+# itself acks every message it accounts for in D1, so the dead-letter
+# queue only ever receives messages from a crashed consumer.
+[[queues.consumers]]
+queue = "dac-shop-ai"
+max_batch_size = 5
+max_batch_timeout = 5
+max_retries = 2
+dead_letter_queue = "dac-shop-ai-dlq"
+
+# Workers AI binding (M6, DESIGN.md §9). NOTE: `[ai]` is a single
+# table, not `[[ai]]` — Wrangler rejects the array form. No API key and
+# no Worker secret: the binding calls the models on the account.
+[ai]
+binding = "AI"
+
+# Cron trigger for the AI sweep (M6, DESIGN.md §4.2): every 15 minutes
+# the scheduled() handler fails stale pending answers/tasks.
+[triggers]
+crons = ["*/15 * * * *"]

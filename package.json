@@ -12,7 +12,7 @@
   "scripts": {
     "admin:passphrase": "node scripts/gen-admin-passphrase.mjs",
     "check": "bash scripts/check-no-dac-leak.sh",
-    "db:check": "cat migrations/0001_schema.sql migrations/0002_m2_ordering.sql migrations/0003_m2_3_i18n.sql | sqlite3 :memory: && echo 'schema OK'",
+    "db:check": "cat migrations/0001_schema.sql migrations/0002_m2_ordering.sql migrations/0003_m2_3_i18n.sql migrations/0004_m6_ai.sql | sqlite3 :memory: && echo 'schema OK'",
     "db:create": "wrangler d1 create dac-shop",
     "db:migrate": "wrangler d1 migrations apply dac-shop --remote",
     "db:seed": "wrangler d1 execute dac-shop --remote --file scripts/seed.sql",

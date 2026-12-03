@@ -225,6 +225,10 @@ export interface ShopDb {
   /** Finds a previously processed callback by its dedup key (MsgId, or
    *  the event composite key). Null when this delivery is new. */
   getWxMessageByDedupKey(dedup_key: string): Promise<WxMessageRow | null>;
+  /** Rewrites a stored callback's reply body (M6: the inline AI reply
+   *  replaces the placeholder, so a WeChat retry replays the same AI
+   *  text instead of the placeholder link). */
+  updateWxMessageReplyBody(dedup_key: string, replyBody: string): Promise<void>;
   /** Inserts one wx_messages row (plain INSERT — a duplicate dedup_key
    *  throws DbConflictError so the caller can replay the stored reply). */
   insertWxMessage(input: WxMessageInput): Promise<void>;
@@ -240,6 +244,34 @@ export interface ShopDb {
   getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null>;
   /** Increments an answer's view counter (ready-state reads only). */
   bumpAnswerViewCount(token_hash: string): Promise<void>;
+  // --- AI long answers (M6) ----------------------------------------------
+  /** Finds an ai_tasks row by task id (queue consumer). */
+  getAiTaskById(task_id: string): Promise<AiTaskRow | null>;
+  /** Finds an ai_tasks row by the answer it produces (retry button). */
+  getAiTaskByAnswerId(answer_id: string): Promise<AiTaskRow | null>;
+  /** Marks a task as processing and bumps its attempt counter; returns
+   *  the new attempt count. The consumer calls this when it starts. */
+  markTaskProcessing(task_id: string): Promise<number>;
+  /** Atomically writes the consumer's outcome: the answer (ready + body,
+   *  or failed) and its task (done / failed + finished_at). The task is
+   *  found by answer_id = the answer token hash. */
+  finishAiAnswer(
+    token_hash: string,
+    outcome: { status: "ready"; body: string } | { status: "failed" },
+    nowMs: number,
+  ): Promise<void>;
+  /** Counts answers created at or after `sinceMs`; `openidHash` null
+   *  counts every sender (global daily cap). */
+  countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number>;
+  /** Marks stale pending answers and stale pending/processing tasks as
+   *  failed (cron sweep). A row is stale when created before
+   *  `nowMs - staleOlderThanMs`. Returns how many rows changed. */
+  sweepStaleAi(nowMs: number, staleOlderThanMs: number): Promise<{ answers: number; tasks: number }>;
+  /** Retries a failed answer (the /a/:token retry button): bumps the
+   *  answer's retry counter, resets the answer to pending with a fresh
+   *  clock (so the sweep does not fail it at once) and resets its task
+   *  to pending — all atomically. Returns the new retry count. */
+  resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number>;
 }
 
 /** One row of wx_messages (DESIGN.md §6.2). reply_body holds the
@@ -277,6 +309,8 @@ export interface AnswerInput {
 export interface AnswerRow extends AnswerInput {
   body: string | null;
   view_count: number;
+  /** User-initiated retries via the /a/:token retry button (M6). */
+  retry_count: number;
 }
 
 /** One ai_tasks row (M6 consumes `pending` rows from the Queue path). */
@@ -286,6 +320,13 @@ export interface AiTaskInput {
   question: string;
   answer_id: string;
   created_at: number;
+}
+
+/** One ai_tasks row with its mutable state (M6 queue consumer + sweep). */
+export interface AiTaskRow extends AiTaskInput {
+  status: "pending" | "processing" | "done" | "failed";
+  attempts: number;
+  finished_at: number | null;
 }
 
 /** A product as written by /admin (validated with core/menu.ts first). */
@@ -364,6 +405,39 @@ export function shopDateString(nowMs: number, timeZone: string): string {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(nowMs));
+}
+
+/** Timezone offset (local minus UTC) in ms for `timeZone` at `atMs`. */
+function tzOffsetMs(timeZone: string, atMs: number): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour12: false,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(atMs));
+  const get = (type: string): number =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const asUtc = Date.UTC(
+    get("year"),
+    get("month") - 1,
+    get("day"),
+    get("hour") % 24,
+    get("minute"),
+    get("second"),
+  );
+  return asUtc - atMs;
+}
+
+/** Epoch ms of 00:00 on the shop-local date containing `nowMs` (M6:
+ *  the daily AI caps count answers created since this instant). */
+export function shopDayStartMs(nowMs: number, timeZone: string): number {
+  const [y, m, d] = shopDateString(nowMs, timeZone).split("-").map(Number);
+  const utcMidnight = Date.UTC(y, m - 1, d);
+  return utcMidnight - tzOffsetMs(timeZone, utcMidnight);
 }
 
 // --- D1 implementation ----------------------------------------------------
@@ -962,6 +1036,13 @@ export class D1ShopDb implements ShopDb {
     return row ?? null;
   }
 
+  async updateWxMessageReplyBody(dedup_key: string, replyBody: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE wx_messages SET reply_body = ? WHERE dedup_key = ?")
+      .bind(replyBody, dedup_key)
+      .run();
+  }
+
   async insertWxMessage(input: WxMessageInput): Promise<void> {
     try {
       await this.db
@@ -1048,7 +1129,7 @@ export class D1ShopDb implements ShopDb {
     const row = await this.db
       .prepare(
         "SELECT id, openid_hash, question, body, token_hash, status, created_at, " +
-          "expires_at, view_count FROM answers WHERE token_hash = ?",
+          "expires_at, view_count, retry_count FROM answers WHERE token_hash = ?",
       )
       .bind(token_hash)
       .first<AnswerRow>();
@@ -1060,6 +1141,121 @@ export class D1ShopDb implements ShopDb {
       .prepare("UPDATE answers SET view_count = view_count + 1 WHERE token_hash = ?")
       .bind(token_hash)
       .run();
+  }
+
+  // --- AI long answers (M6) -----------------------------------------------
+
+  private static readonly AI_TASK_COLUMNS =
+    "task_id, openid_hash, question, answer_id, status, attempts, created_at, finished_at";
+
+  async getAiTaskById(task_id: string): Promise<AiTaskRow | null> {
+    const row = await this.db
+      .prepare(`SELECT ${D1ShopDb.AI_TASK_COLUMNS} FROM ai_tasks WHERE task_id = ?`)
+      .bind(task_id)
+      .first<AiTaskRow>();
+    return row ?? null;
+  }
+
+  async getAiTaskByAnswerId(answer_id: string): Promise<AiTaskRow | null> {
+    const row = await this.db
+      .prepare(`SELECT ${D1ShopDb.AI_TASK_COLUMNS} FROM ai_tasks WHERE answer_id = ?`)
+      .bind(answer_id)
+      .first<AiTaskRow>();
+    return row ?? null;
+  }
+
+  async markTaskProcessing(task_id: string): Promise<number> {
+    await this.db
+      .prepare("UPDATE ai_tasks SET status = 'processing', attempts = attempts + 1 WHERE task_id = ?")
+      .bind(task_id)
+      .run();
+    const row = await this.db
+      .prepare("SELECT attempts FROM ai_tasks WHERE task_id = ?")
+      .bind(task_id)
+      .first<{ attempts: number }>();
+    return row?.attempts ?? 0;
+  }
+
+  async finishAiAnswer(
+    token_hash: string,
+    outcome: { status: "ready"; body: string } | { status: "failed" },
+    nowMs: number,
+  ): Promise<void> {
+    const taskStatus = outcome.status === "ready" ? "done" : "failed";
+    const statements: D1PreparedStatement[] = [
+      outcome.status === "ready"
+        ? this.db
+            .prepare("UPDATE answers SET status = 'ready', body = ? WHERE token_hash = ?")
+            .bind(outcome.body, token_hash)
+        : this.db
+            .prepare("UPDATE answers SET status = 'failed' WHERE token_hash = ?")
+            .bind(token_hash),
+      this.db
+        .prepare("UPDATE ai_tasks SET status = ?, finished_at = ? WHERE answer_id = ?")
+        .bind(taskStatus, nowMs, token_hash),
+    ];
+    await this.db.batch(statements);
+  }
+
+  async countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number> {
+    const row =
+      openidHash === null
+        ? await this.db
+            .prepare("SELECT COUNT(*) AS n FROM answers WHERE created_at >= ?")
+            .bind(sinceMs)
+            .first<{ n: number }>()
+        : await this.db
+            .prepare("SELECT COUNT(*) AS n FROM answers WHERE openid_hash = ? AND created_at >= ?")
+            .bind(openidHash, sinceMs)
+            .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  async sweepStaleAi(
+    nowMs: number,
+    staleOlderThanMs: number,
+  ): Promise<{ answers: number; tasks: number }> {
+    const cutoff = nowMs - staleOlderThanMs;
+    const answerRes = await this.db
+      .prepare("UPDATE answers SET status = 'failed' WHERE status = 'pending' AND created_at < ?")
+      .bind(cutoff)
+      .run();
+    const taskRes = await this.db
+      .prepare(
+        "UPDATE ai_tasks SET status = 'failed', finished_at = ? " +
+          "WHERE status IN ('pending', 'processing') AND created_at < ?",
+      )
+      .bind(nowMs, cutoff)
+      .run();
+    return {
+      answers: answerRes.meta?.changes ?? 0,
+      tasks: taskRes.meta?.changes ?? 0,
+    };
+  }
+
+  async resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number> {
+    // One batch: bump the counter, reopen the answer with a fresh clock
+    // (so the sweep's staleness test does not fail it at once), and
+    // reopen its task with a clean attempt count.
+    await this.db.batch([
+      this.db
+        .prepare(
+          "UPDATE answers SET status = 'pending', body = NULL, created_at = ?, " +
+            "retry_count = retry_count + 1 WHERE token_hash = ?",
+        )
+        .bind(nowMs, token_hash),
+      this.db
+        .prepare(
+          "UPDATE ai_tasks SET status = 'pending', attempts = 0, finished_at = NULL, " +
+            "created_at = ? WHERE answer_id = ?",
+        )
+        .bind(nowMs, token_hash),
+    ]);
+    const row = await this.db
+      .prepare("SELECT retry_count FROM answers WHERE token_hash = ?")
+      .bind(token_hash)
+      .first<{ retry_count: number }>();
+    return row?.retry_count ?? 0;
   }
 
   async getLatestReportRun(): Promise<{
@@ -1107,7 +1303,7 @@ export class MemoryShopDb implements ShopDb {
   private nextOutboxId = 1;
   private readonly wxMessages = new Map<string, WxMessageRow>();
   private readonly answers = new Map<string, AnswerRow>();
-  private readonly aiTasks = new Map<string, AiTaskInput>();
+  private readonly aiTasks = new Map<string, AiTaskRow>();
 
   constructor(seed?: { settings?: Record<string, string>; products?: ProductRow[] }) {
     for (const [k, v] of Object.entries(seed?.settings ?? {})) this.settings.set(k, v);
@@ -1453,6 +1649,11 @@ export class MemoryShopDb implements ShopDb {
     return row ? { ...row } : null;
   }
 
+  async updateWxMessageReplyBody(dedup_key: string, replyBody: string): Promise<void> {
+    const row = this.wxMessages.get(dedup_key);
+    if (row) row.reply_body = replyBody;
+  }
+
   async insertWxMessage(input: WxMessageInput): Promise<void> {
     if (this.wxMessages.has(input.dedup_key) || [...this.wxMessages.values()].some((r) => r.msg_id === input.msg_id)) {
       throw new DbConflictError(`Duplicate wx_messages dedup_key: ${input.dedup_key}`);
@@ -1478,10 +1679,15 @@ export class MemoryShopDb implements ShopDb {
     // M6 consumes pending ai_tasks rows (no list API yet); stored for parity.
     this.wxMessages.set(input.dedup_key, { ...input });
     if (answer) {
-      this.answers.set(answer.token_hash, { ...answer, body: null, view_count: 0 });
+      this.answers.set(answer.token_hash, { ...answer, body: null, view_count: 0, retry_count: 0 });
     }
     if (task) {
-      this.aiTasks.set(task.task_id, { ...task });
+      this.aiTasks.set(task.task_id, {
+        ...task,
+        status: "pending",
+        attempts: 0,
+        finished_at: null,
+      });
     }
   }
 
@@ -1493,6 +1699,97 @@ export class MemoryShopDb implements ShopDb {
   async bumpAnswerViewCount(token_hash: string): Promise<void> {
     const row = this.answers.get(token_hash);
     if (row) row.view_count += 1;
+  }
+
+  // --- AI long answers (M6) -----------------------------------------------
+
+  async getAiTaskById(task_id: string): Promise<AiTaskRow | null> {
+    const row = this.aiTasks.get(task_id);
+    return row ? { ...row } : null;
+  }
+
+  async getAiTaskByAnswerId(answer_id: string): Promise<AiTaskRow | null> {
+    for (const row of this.aiTasks.values()) {
+      if (row.answer_id === answer_id) return { ...row };
+    }
+    return null;
+  }
+
+  async markTaskProcessing(task_id: string): Promise<number> {
+    const row = this.aiTasks.get(task_id);
+    if (!row) return 0;
+    row.status = "processing";
+    row.attempts += 1;
+    return row.attempts;
+  }
+
+  async finishAiAnswer(
+    token_hash: string,
+    outcome: { status: "ready"; body: string } | { status: "failed" },
+    nowMs: number,
+  ): Promise<void> {
+    const answer = this.answers.get(token_hash);
+    if (answer) {
+      answer.status = outcome.status;
+      if (outcome.status === "ready") answer.body = outcome.body;
+    }
+    for (const task of this.aiTasks.values()) {
+      if (task.answer_id === token_hash) {
+        task.status = outcome.status === "ready" ? "done" : "failed";
+        task.finished_at = nowMs;
+      }
+    }
+  }
+
+  async countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number> {
+    let n = 0;
+    for (const a of this.answers.values()) {
+      if (a.created_at < sinceMs) continue;
+      if (openidHash !== null && a.openid_hash !== openidHash) continue;
+      n += 1;
+    }
+    return n;
+  }
+
+  async sweepStaleAi(
+    nowMs: number,
+    staleOlderThanMs: number,
+  ): Promise<{ answers: number; tasks: number }> {
+    const cutoff = nowMs - staleOlderThanMs;
+    let answers = 0;
+    let tasks = 0;
+    for (const a of this.answers.values()) {
+      if (a.status === "pending" && a.created_at < cutoff) {
+        a.status = "failed";
+        answers += 1;
+      }
+    }
+    for (const t of this.aiTasks.values()) {
+      if ((t.status === "pending" || t.status === "processing") && t.created_at < cutoff) {
+        t.status = "failed";
+        t.finished_at = nowMs;
+        tasks += 1;
+      }
+    }
+    return { answers, tasks };
+  }
+
+  async resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number> {
+    const answer = this.answers.get(token_hash);
+    if (!answer) return 0;
+    answer.retry_count += 1;
+    answer.status = "pending";
+    answer.body = null;
+    answer.created_at = nowMs;
+    for (const task of this.aiTasks.values()) {
+      if (task.answer_id === token_hash) {
+        task.status = "pending";
+        task.attempts = 0;
+        task.finished_at = null;
+        task.created_at = nowMs;
+      }
+    }
+    return answer.retry_count;
   }
 
   async getLatestReportRun(): Promise<{

@@ -12,10 +12,11 @@ function freshDb(): DatabaseSync {
   db.exec(readFileSync(`${ROOT}migrations/0001_schema.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0002_m2_ordering.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
   return db;
 }
 
-test("seed: migrations 0001+0002+0003 build 16 tables with the M2/M2.3 columns", () => {
+test("seed: migrations 0001+0002+0003+0004 build 16 tables with the M2/M2.3 columns", () => {
   const db = freshDb();
   const tables = db
     .prepare(
