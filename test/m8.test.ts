@@ -561,6 +561,22 @@ test("m8: QR block absent when the key is empty, present with the /assets/ URL w
   assert.ok(withQrEn.includes("Follow us on WeChat"));
 });
 
+test("m8: QR sits at the homepage bottom-right corner and keeps its natural aspect ratio", async () => {
+  const db = seedDb();
+  const config = await loadShopConfig(db);
+  const html = renderShowcasePage({ ...config, wechatQrImageKey: LIVE_QR_KEY }, [], { lang: "zh" });
+  // The QR block is outside .hero-copy (after its closing div), so it
+  // does not sit in the intro text flow.
+  const copyEnd = html.indexOf('<a class="hero-cta"');
+  const qrAt = html.indexOf('<div class="wechat-qr">');
+  assert.ok(copyEnd > 0 && qrAt > copyEnd, "QR block comes after the hero copy, not inside it");
+  // Corner positioning + natural ratio: absolute bottom-right, width set
+  // with height auto — never a forced square (the QR poster is portrait).
+  assert.match(html, /\.wechat-qr\{position:absolute;right:[^;]+;bottom:[^;]+;/);
+  assert.match(html, /\.wechat-qr img\{width:[^;]+;height:auto;/);
+  assert.doesNotMatch(html, /\.wechat-qr img\{[^}]*height:96px/);
+});
+
 // --- FIX A: sold-out card inputs disabled ----------------------------------
 
 function articleFor(html: string, productId: string): string {

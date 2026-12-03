@@ -257,9 +257,14 @@ const CSS = [
   // ~30% of the width), so the copy is now 26% of the viewport wide —
   // narrow enough to clear the cup at any desktop width.
   "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:26%;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
-  ".wechat-qr{margin:14px 0;display:flex;align-items:center;gap:12px}",
-  ".wechat-qr img{width:96px;height:96px;border-radius:8px}",
-  ".wechat-qr span{font-size:14px}",
+  // WeChat QR: bottom-right corner card on the homepage. The image
+  // keeps its natural aspect ratio (width set, height auto) — the QR
+  // poster is portrait (1074x1431), so a forced square would stretch
+  // it. Smaller on phones so it does not cover the intro copy.
+  ".wechat-qr{position:absolute;right:24px;bottom:24px;z-index:20;display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff;border-radius:12px;padding:10px 10px 8px;box-shadow:0 4px 16px rgba(0,0,0,.25)}",
+  ".wechat-qr img{width:140px;height:auto;display:block;border-radius:4px}",
+  ".wechat-qr span{font-size:12px;color:#333;text-align:center}",
+  "@media (max-width:560px){.wechat-qr{right:12px;bottom:12px;padding:6px 6px 4px}.wechat-qr img{width:96px}.wechat-qr span{font-size:11px}}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
@@ -497,15 +502,15 @@ export function renderShowcasePage(
     (story ? `<p class="story">${esc(story)}</p>` : "") +
     introParas +
     (meta.length > 0 ? `<p class="meta">${meta.join(" · ")}</p>` : "") +
-    // M8: WeChat QR — rendered only when brand.wechat_qr_image_key is
-    // set; empty key renders nothing (no broken image, no placeholder).
-    // The owner has not provided the QR image yet, so the key is empty
-    // for now.
+    `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
+    `</div>` +
+    // WeChat QR — bottom-right corner of the homepage, rendered only
+    // when brand.wechat_qr_image_key is set; empty key renders nothing
+    // (no broken image, no placeholder).
     (config.wechatQrImageKey
       ? `<div class="wechat-qr"><img src="/assets/${esc(config.wechatQrImageKey)}" alt="${esc(t.followWechat)}"><span>${esc(t.followWechat)}</span></div>`
       : "") +
-    `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
-    `</div></section>`;
+    `</section>`;
   const teamView =
     `<section class="showcase-view" id="view-team"${view === "team" ? "" : " hidden"}>` +
     `<div class="view-panel"><div class="inner">` +
