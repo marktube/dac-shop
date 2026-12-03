@@ -221,3 +221,11 @@ WECHAT_ENCODING_AES_KEY / WECHAT_TOKEN（只记名字，不打印值）。
 - **M7 仍阻塞**：企业微信日报需要 `WECOM_WEBHOOK_URL`，店主已说企业微信暂时不接。
 - **Secret 轮换仍 pending**：公众号 Token + EncodingAESKey 2026-12-02 漏进过聊天记录，
   店主当时说先不要变；本次 M8 没有动它。
+
+## Live verification (2026-12-03 ~21:11, main 9d0cb1b)
+
+- Migration 0005 applied to live D1 (`listed` column, all 9 products listed=1). Seed 40/40 ok; `brand.wechat_qr_image_key` survived the seed (`images/56271eb2934e-wechat-qr.jpg`).
+- Homepage: `<title>第一深情咖啡厅</title>` — duplication gone. QR block present (4 matches for `wechat-qr` / 关注公众号）. Menu API: 9 products, all listed.
+- FIX A verified live: banana-latte temporarily set available=0, /order showed its card with note input disabled, all 5 option radios disabled, both qty buttons disabled, add button disabled; restored to available=1 afterwards (D1 confirms).
+- New endpoints exist and require admin auth: `POST /api/admin/upload-image` and `POST /api/admin/products/:id/listed` both return 401 UNAUTHORIZED without a session.
+- Not yet verified live: a real admin image upload through the form, a real delist/relist round-trip through /admin, the wizard against a real Cloudflare account, the two-non-programmer deploy test. Those are owner-side or M9 items.
