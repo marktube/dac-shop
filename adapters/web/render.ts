@@ -253,7 +253,10 @@ const CSS = [
   // (a portrait viewport shows the full height). M2.13: the intro copy
   // sits at the bottom-left (left:32px, aligned with the header brand)
   // instead of centred — the centred column sat over the coffee cup.
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:760px;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
+  // M2.13b: the 760px column still ran into the cup (the cup starts at
+  // ~30% of the width), so the copy is now 26% of the viewport wide —
+  // narrow enough to clear the cup at any desktop width.
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:26%;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {

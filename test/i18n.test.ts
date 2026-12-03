@@ -536,10 +536,13 @@ test("hero: desktop intro copy sits at the bottom-left, not centred (M2.13)", as
   const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
   // The centred 760px column sat over the coffee cup on the landscape
   // desktop hero. On desktop the copy is now anchored to the bottom-left
-  // (left:32px, aligned with the header brand), same width, no auto margin.
+  // (left:32px, aligned with the header brand), no auto margin — and
+  // narrow (26% of the viewport) so its right edge clears the cup,
+  // which starts at ~30% of the width.
   const desktop = src.split("@media (min-width:900px)")[1];
-  assert.ok(desktop.includes(".hero-copy{max-width:760px;left:32px;right:auto;margin:0}"), "desktop hero copy is bottom-left");
+  assert.ok(desktop.includes(".hero-copy{max-width:26%;left:32px;right:auto;margin:0}"), "desktop hero copy is bottom-left and narrow");
   assert.ok(!desktop.includes(".hero-copy{max-width:760px;margin:0 auto}"), "desktop hero copy is no longer centred");
+  assert.ok(!desktop.includes(".hero-copy{max-width:760px;left:32px"), "desktop hero copy is no longer 760px wide");
   // Mobile is untouched: the copy still spans the full width at the bottom.
   assert.ok(src.includes(".hero-copy{position:absolute;left:0;right:0;bottom:0"), "mobile hero copy still spans the bottom");
 });
