@@ -897,18 +897,22 @@ export class D1ShopDb implements ShopDb {
       .bind(
         product.product_id,
         product.name,
-        product.name_en,
+        // D1/SQLite .bind() rejects undefined — a missing optional must
+        // arrive as null (or [] for tags_en), never undefined, or the
+        // bind throws a TypeError. ProductInput promises this, but the
+        // coercion here is the last line of defence.
+        product.name_en ?? null,
         product.price_amount,
-        product.category,
-        product.series,
-        product.badge,
-        JSON.stringify(product.tags),
-        product.description,
-        product.description_en,
-        JSON.stringify(product.tags_en),
-        product.badge_en,
-        JSON.stringify(product.option_groups),
-        product.image_key,
+        product.category ?? null,
+        product.series ?? null,
+        product.badge ?? null,
+        JSON.stringify(product.tags ?? []),
+        product.description ?? null,
+        product.description_en ?? null,
+        JSON.stringify(product.tags_en ?? []),
+        product.badge_en ?? null,
+        JSON.stringify(product.option_groups ?? []),
+        product.image_key ?? null,
         product.available,
         product.listed,
         product.sort_order,

@@ -308,7 +308,7 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
-      return handleImageUpload(request, env);
+      return await handleImageUpload(request, env);
     }
 
     // --- JSON APIs (CSRF required on POST) --------------------------------
@@ -327,7 +327,12 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken || bodyToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
-      return handleAdminApi(path, db, env, authed, body, nowMs);
+      // Awaited, not just returned: a bare `return handleAdminApi(...)`
+      // hands the promise back without the try/catch above ever seeing
+      // its rejection, so a server error escapes as a raw Worker 1101
+      // (non-JSON) and the admin page can only show "网络异常，请重试".
+      // Awaiting here routes it through the JSON 500 below instead.
+      return await handleAdminApi(path, db, env, authed, body, nowMs);
     }
     if (method === "GET" && path === "/api/admin/orders") {
       const filter = {
@@ -620,6 +625,12 @@ function productInputFromBody(
   productId: string,
   existingImageKey: string | null,
   existingListed: number,
+  // English copy the admin form has no fields for: an edit preserves
+  // the stored values (null / [] when creating), so saving a product
+  // never wipes its English description/tags/badge.
+  existingDescriptionEn: string | null,
+  existingTagsEn: string[],
+  existingBadgeEn: string | null,
 ): ProductInput {
   const tagsRaw = body.tags;
   const tags = Array.isArray(tagsRaw)
@@ -656,7 +667,40 @@ function productInputFromBody(
   // The cast is honest: the body is untrusted JSON, so price_amount is
   // unknown until validateProduct has checked it at runtime.
   validateProduct(product as MenuProduct);
-  return product as ProductInput;
+  // ProductInput takes null (never undefined) for the nullable fields
+  // and [] (never undefined) for tags_en — D1/SQLite .bind() rejects
+  // undefined, and the bind throws a TypeError that escapes as a
+  // Worker 1101 instead of a JSON error (2026-12-03: every admin
+  // product save failed this way since M2.3 added the _en columns).
+  const tagsEnRaw = body.tags_en;
+  const tagsEn = Array.isArray(tagsEnRaw)
+    ? tagsEnRaw.filter((t): t is string => typeof t === "string")
+    : existingTagsEn;
+  return {
+    product_id: product.product_id,
+    name: product.name,
+    name_en: product.name_en ?? null,
+    price_amount: product.price_amount as number,
+    category: product.category ?? null,
+    series: product.series ?? null,
+    badge: product.badge ?? null,
+    badge_en:
+      typeof body.badge_en === "string" && body.badge_en !== ""
+        ? body.badge_en
+        : existingBadgeEn,
+    tags: product.tags,
+    tags_en: tagsEn,
+    description: product.description ?? null,
+    description_en:
+      typeof body.description_en === "string" && body.description_en !== ""
+        ? body.description_en
+        : existingDescriptionEn,
+    option_groups: product.option_groups,
+    image_key: product.image_key,
+    available: product.available,
+    listed: product.listed,
+    sort_order: product.sort_order,
+  };
 }
 
 async function handleProductUpsert(
@@ -669,6 +713,9 @@ async function handleProductUpsert(
   let productId: string;
   let existingImageKey: string | null = null;
   let existingListed = 1;
+  let existingDescriptionEn: string | null = null;
+  let existingTagsEn: string[] = [];
+  let existingBadgeEn: string | null = null;
   if (updateMatch) {
     productId = updateMatch[1] as string;
     if (typeof b.product_id === "string" && b.product_id !== productId) {
@@ -678,6 +725,13 @@ async function handleProductUpsert(
     if (!existing) return errorJson("PRODUCT_NOT_FOUND", "商品不存在", 404);
     existingImageKey = existing.image_key;
     existingListed = existing.listed;
+    existingDescriptionEn = existing.description_en;
+    try {
+      existingTagsEn = existing.tags_en ? (JSON.parse(existing.tags_en) as string[]) : [];
+    } catch {
+      existingTagsEn = [];
+    }
+    existingBadgeEn = existing.badge_en;
   } else {
     if (typeof b.product_id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(b.product_id)) {
       return errorJson(
@@ -690,7 +744,15 @@ async function handleProductUpsert(
   }
   let product: ProductInput;
   try {
-    product = productInputFromBody(b, productId, existingImageKey, existingListed);
+    product = productInputFromBody(
+      b,
+      productId,
+      existingImageKey,
+      existingListed,
+      existingDescriptionEn,
+      existingTagsEn,
+      existingBadgeEn,
+    );
   } catch (e) {
     if (e instanceof MenuError) return errorJson("INVALID_PRODUCT", e.message, 400);
     throw e;
