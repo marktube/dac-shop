@@ -28,7 +28,7 @@ use exactly these IDs):**
 
 | Role | Model | Why |
 | --- | --- | --- |
-| Primary | `@cf/qwen/qwen3-8b-27b` | Qwen, strongest in Chinese for this Chinese coffee shop |
+| Primary | `@cf/qwen/qwen3.8-27b` | Qwen, strongest in Chinese for this Chinese coffee shop |
 | Fallback | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Large instruct model, one retry on primary failure |
 
 `@cf/deepseek-ai/deepseek-v4.1-flash-1017` is deliberately NOT used as
@@ -131,7 +131,7 @@ name anywhere in code (the leak check enforces it).
 | --- | --- | --- |
 | `ai.enabled` | `1` | Kill switch; `"0"` pauses AI answers |
 | `ai.provider` | `workers-ai` | Provider key |
-| `ai.text_model` | `@cf/qwen/qwen3-8b-27b` | Primary model |
+| `ai.text_model` | `@cf/qwen/qwen3.8-27b` | Primary model |
 | `ai.fallback_model` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Fallback model |
 | `ai.per_sender_daily_cap` | `10` | AI answers per sender per shop day |
 | `ai.daily_cap` | `100` | AI answers shop-wide per shop day |

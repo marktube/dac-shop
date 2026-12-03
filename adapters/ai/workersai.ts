@@ -6,7 +6,7 @@
 // generateText() contract.
 //
 // Model IDs (verified against the live Workers AI catalog 2026-12-03):
-//   primary  @cf/qwen/qwen3-8b-27b — Qwen, strongest in Chinese for a
+//   primary  @cf/qwen/qwen3.8-27b — Qwen, strongest in Chinese for a
 //            Chinese-language shop
 //   fallback @cf/meta/llama-3.3-70b-instruct-fp8-fast
 // Deliberately NOT used: @cf/deepseek-ai/deepseek-v4.1-flash-1017 — it
@@ -17,7 +17,7 @@
 import type { AiConfig } from "../web/config.ts";
 
 /** Primary text model (settings `ai.text_model` default). */
-export const WORKERS_AI_PRIMARY_MODEL = "@cf/qwen/qwen3-8b-27b";
+export const WORKERS_AI_PRIMARY_MODEL = "@cf/qwen/qwen3.8-27b";
 /** Fallback text model (settings `ai.fallback_model` default). */
 export const WORKERS_AI_FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 

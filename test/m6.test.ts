@@ -338,7 +338,7 @@ test("m6: provider factory — null binding or a non-workers-ai provider yields 
     null,
   );
   assert.ok(providerFromBinding(okBinding("x"), DEFAULT_AI_CONFIG) instanceof WorkersAiProvider);
-  assert.equal(WORKERS_AI_PRIMARY_MODEL, "@cf/qwen/qwen3-8b-27b");
+  assert.equal(WORKERS_AI_PRIMARY_MODEL, "@cf/qwen/qwen3.8-27b");
   assert.equal(WORKERS_AI_FALLBACK_MODEL, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
 });
 
