@@ -90,6 +90,40 @@ test("order detail script runs after the uuid/error elements exist", () => {
   assertScriptAfterBody(html, 'id="order-uuid"');
 });
 
+test("order detail timeline and 下单时间 use the shop timezone, not UTC", () => {
+  // M2.8.1: the timeline (and 下单时间) rendered created_at with
+  // toLocaleString("zh-CN") and no timeZone, so on a Cloudflare Worker
+  // they showed UTC — 8h behind Asia/Shanghai. 10:00 CST is 02:00 UTC.
+  const at = Date.parse("2026-12-02T10:00:00+08:00");
+  const order: OrderRow = {
+    order_uuid: "11111111-2222-4333-8444-555555555555",
+    request_hash: "x",
+    pickup_no: "002",
+    order_date: "2026-12-02",
+    fulfillment_mode: "pickup",
+    customer_name: "测试",
+    contact: "13800000000",
+    requested_at: null,
+    requested_text: "现在做",
+    fulfillment_fields: null,
+    currency_unit: "CNY",
+    minor_unit: 2,
+    total_amount: 1800,
+    pay_level: 1,
+    pay_status: "unpaid",
+    order_status: "created",
+    note: null,
+    created_at: at,
+    updated_at: at,
+    items: [],
+    token_expires_at: null,
+  };
+  const events = [{ event: "created", actor: "customer", created_at: at }];
+  const html = renderAdminOrderDetail(ctx(false), order, events, ["preparing", "cancelled"]);
+  assert.ok(html.includes("2026/12/2 10:00:00"), "timeline and 下单时间 show shop time (CST)");
+  assert.ok(!html.includes("2026/12/2 02:00:00"), "no UTC time on the order detail page");
+});
+
 test("orders list poll script runs after the poll marker exists", () => {
   const html = renderAdminOrders(
     ctx(false),

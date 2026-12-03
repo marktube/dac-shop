@@ -84,10 +84,19 @@ function adminShell(ctx: AdminPageContext, title: string, active: string, body: 
   );
 }
 
-function orderRowHtml(order: OrderRow): string {
+/** Format an epoch-ms timestamp in the shop's configured timezone.
+ *  Without an explicit timeZone, toLocaleString falls back to the
+ *  runtime default — UTC on a Cloudflare Worker — so every admin
+ *  timestamp must go through here (M2.8.1: the order-detail times
+ *  were showing UTC, 8h behind Asia/Shanghai). */
+function shopTime(ms: number, timeZone: string): string {
+  return new Date(ms).toLocaleString("zh-CN", { timeZone });
+}
+
+function orderRowHtml(order: OrderRow, timeZone: string): string {
   const unack = order.order_status === "created";
   const label = ORDER_STATUS_LABELS[order.order_status] ?? order.order_status;
-  const created = new Date(order.created_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
+  const created = shopTime(order.created_at, timeZone);
   // M2.1: the list tag names the next action — payment first, then making.
   const tag =
     order.order_status === "created" && order.pay_status === "unpaid"
@@ -157,7 +166,7 @@ export function renderAdminOrders(
         `<option value="${s}"${s === filter.status ? " selected" : ""}>${s === "" ? "全部状态" : esc(ORDER_STATUS_LABELS[s] ?? s)}</option>`,
     )
     .join("");
-  const rows = orders.map(orderRowHtml).join("");
+  const rows = orders.map((o) => orderRowHtml(o, ctx.config.timezone)).join("");
   const body =
     `<h2>订单</h2>` +
     (ctx.config.paused
@@ -217,10 +226,10 @@ export function renderAdminOrderDetail(
   const timeline = events
     .map(
       (e) =>
-        `<tr><td>${esc(ORDER_EVENT_LABELS[e.event] ?? ORDER_STATUS_LABELS[e.event] ?? e.event)}</td><td>${esc(e.actor ?? "")}</td><td>${esc(new Date(e.created_at).toLocaleString("zh-CN"))}</td></tr>`,
+        `<tr><td>${esc(ORDER_EVENT_LABELS[e.event] ?? ORDER_STATUS_LABELS[e.event] ?? e.event)}</td><td>${esc(e.actor ?? "")}</td><td>${esc(shopTime(e.created_at, ctx.config.timezone))}</td></tr>`,
     )
     .join("");
-  const created = new Date(order.created_at).toLocaleString("zh-CN");
+  const created = shopTime(order.created_at, ctx.config.timezone);
   // M2.1: action verbs, not status nouns — and the payment-first gate.
   // "开始制作" stays visible while unpaid so the flow is discoverable,
   // but disabled, with the reason printed next to the buttons.
@@ -461,7 +470,7 @@ export function renderAdminStatus(ctx: AdminPageContext, data: StatusData): stri
   const wxLine =
     data.latestWxMessageAt === null
       ? "暂无（微信回调在 M4 接入后显示）"
-      : new Date(data.latestWxMessageAt).toLocaleString("zh-CN");
+      : shopTime(data.latestWxMessageAt, ctx.config.timezone);
   const reportLine =
     data.latestReportRun === null
       ? "暂无（经营日报在 M7 接入后显示）"
