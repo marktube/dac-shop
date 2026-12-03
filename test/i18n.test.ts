@@ -201,7 +201,7 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
 
   const en = await get(db, "/?view=magic&lang=en");
   assert.equal(en.status, 200);
-  assert.ok(en.text.includes("Extraction Magic"), "en magic title");
+  assert.ok(en.text.includes("Brewing Magic"), "en magic title");
   assert.ok(en.text.includes("Flair Go manual espresso maker"), "en magic intro");
   assert.ok(
     en.text.includes('src="/assets/images/8db21afd73fd-flair-go.jpg"'),

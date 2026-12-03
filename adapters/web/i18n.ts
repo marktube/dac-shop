@@ -162,7 +162,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navHome: "Home",
     navTeam: "Our Team",
     navMenu: "Menu",
-    navMagic: "Extraction Magic",
+    navMagic: "Brewing Magic",
     orderNow: "Order now",
     decreaseAria: "One fewer cup",
     increaseAria: "One more cup",

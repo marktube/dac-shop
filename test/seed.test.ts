@@ -131,7 +131,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["brand.hero_image_key_desktop"], "images/3877daa98b97-hero-landscape.webp");
   // M2.7: "萃取魔法" content keys (Flair Go photo + intro, draft text).
   assert.equal(settings["brand.magic_title"], "萃取魔法");
-  assert.equal(settings["brand.magic_title_en"], "Extraction Magic");
+  assert.equal(settings["brand.magic_title_en"], "Brewing Magic");
   assert.ok(settings["brand.magic_text"]?.includes("Flair Go 手动意式咖啡机"));
   assert.ok(settings["brand.magic_text_en"]?.includes("Flair Go manual espresso maker"));
   assert.equal(settings["brand.magic_image_key"], "images/8db21afd73fd-flair-go.jpg");
