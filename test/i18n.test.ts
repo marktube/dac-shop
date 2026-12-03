@@ -505,3 +505,26 @@ test("responsive: showcase CSS has mobile + desktop breakpoints and nav spacing 
   assert.ok(src.includes(".showcase-nav{display:flex;align-items:center;gap:6px"), "nav gap");
   assert.ok(src.includes("margin-right:14px"), "order CTA spaced from the lang toggle");
 });
+
+test("hero: desktop anchors the portrait image to the top; copy text is readable over the photo (M2.11)", async () => {
+  const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
+  // The hero photo is portrait (1122x1402, 4:5). On a landscape desktop
+  // viewport object-fit:cover + object-position:center crops the top
+  // AND the bottom, so the top half of the photo was invisible. The
+  // desktop breakpoint anchors it to the top; mobile keeps center
+  // (a portrait viewport shows the full height).
+  const desktop = src.split("@media (min-width:900px)")[1];
+  assert.ok(desktop.includes(".hero-media img{object-position:center top}"), "desktop hero anchored to top");
+  assert.ok(src.includes(".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center"), "mobile hero stays centered");
+  // Readability: every hero-copy text element carries a text shadow,
+  // and the scrim no longer has a fully transparent middle band — it
+  // holds a mid-tone floor and ramps to a darker bottom where the
+  // copy sits. The header gradient is deeper too.
+  for (const sel of [".hero-copy .eyebrow{", ".hero-copy .slogan{", ".hero-copy .story{", ".hero-copy .intro-p{", ".hero-copy .meta{"]) {
+    const rule = src.split(sel)[1]?.split('"}')[0] ?? "";
+    assert.ok(rule.includes("text-shadow:0 1px 6px rgba(0,0,0,.6)"), `text shadow on ${sel}`);
+  }
+  assert.ok(src.includes("rgba(0,0,0,.78) 100%)"), "scrim bottom is darker");
+  assert.ok(!src.includes("rgba(0,0,0,0) 22%,rgba(0,0,0,0) 42%"), "no transparent middle band in the scrim");
+  assert.ok(src.includes("rgba(0,0,0,.65),rgba(0,0,0,.25) 70%"), "header gradient is deeper");
+});

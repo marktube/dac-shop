@@ -196,7 +196,7 @@ const CSS = [
   // ---- Single-screen showcase (M2.3, SEM-style /) ----
   "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
   ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:#faf7f2}",
-  ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;color:#fff;background:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,0));text-shadow:0 1px 6px rgba(0,0,0,.45)}",
+  ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;color:#fff;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,.25) 70%,rgba(0,0,0,0));text-shadow:0 1px 8px rgba(0,0,0,.6)}",
   ".showcase-header.solid{background:#faf7f2;color:#222;box-shadow:0 1px 0 rgba(0,0,0,.08);text-shadow:none}",
   ".showcase-brand{line-height:1.25;text-decoration:none;color:inherit;flex:none}",
   ".showcase-brand .name{font-size:18px;font-weight:800;display:block}",
@@ -213,14 +213,14 @@ const CSS = [
   ".hero-media{position:absolute;inset:0}",
   ".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}",
   ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,#e8d5b5,#c89b6a 55%,#8a5a2b)}",
-  ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 42%,rgba(0,0,0,.66) 100%)}",
+  ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.15) 22%,rgba(0,0,0,.28) 45%,rgba(0,0,0,.78) 100%)}",
   ".hero-copy{position:absolute;left:0;right:0;bottom:0;max-height:80%;overflow-y:auto;padding:16px 20px 26px;color:#fff}",
-  ".hero-copy .eyebrow{font-size:13px;letter-spacing:2px;opacity:.85;margin:0 0 8px}",
-  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;text-shadow:0 2px 10px rgba(0,0,0,.5)}",
-  ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9}",
-  ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96}",
-  ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96}",
-  ".hero-copy .meta{font-size:13px;opacity:.92;margin:10px 0}",
+  ".hero-copy .eyebrow{font-size:13px;letter-spacing:2px;opacity:.85;margin:0 0 8px;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;text-shadow:0 2px 12px rgba(0,0,0,.6)}",
+  ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  ".hero-copy .meta{font-size:13px;opacity:.92;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-cta{display:inline-block;background:#8a5a2b;color:#fff;padding:11px 22px;border-radius:22px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
   ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
   ".view-panel .inner{max-width:640px;margin:0 auto}",
@@ -243,8 +243,14 @@ const CSS = [
   // Narrow phone: smaller drink thumbnails so the row text keeps room.
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
   // Desktop: roomier header, hero copy centred in a max-width column so
-  // it never spans the full width, wider panel content.
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-copy{max-width:760px;margin:0 auto}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
+  // it never spans the full width, wider panel content. M2.11: the hero
+  // image is portrait (1122x1402, 4:5), so on a landscape desktop
+  // viewport object-fit:cover with object-position:center crops the top
+  // AND the bottom — the top half of the photo was invisible. Anchor
+  // the image to the top on desktop so the top half shows (the bottom
+  // is behind the dark scrim + intro copy anyway). Mobile keeps center
+  // (a portrait viewport shows the full height).
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:760px;margin:0 auto}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
