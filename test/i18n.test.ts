@@ -69,7 +69,7 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes('class="showcase"'), "showcase wrapper");
   assert.ok(out.text.includes("第一深情咖啡厅"), "shop Chinese name in the header");
   assert.ok(out.text.includes("Deepest Affection Café"), "shop English name in the header");
-  for (const label of ["首页", "团队介绍", "菜单", "去点单"]) {
+  for (const label of ["首页", "关于我们", "菜单", "去点单"]) {
     assert.ok(out.text.includes(label), `missing nav label: ${label}`);
   }
   // Hero image from R2, with the intro overlaid on it.
@@ -134,7 +134,7 @@ test("showcase: /?lang=en renders the English showcase", async () => {
   assert.equal(out.status, 200);
   assert.match(out.text, /<html lang="en">/);
   for (const s of [
-    "Home", "Our Team", "Menu", "Order now", "About the Café",
+    "Home", "About Us", "Menu", "Order now", "About the Café",
     "Noticeably uplifting, P &lt; 0.01", "Opening hours",
     "Geisha Lab", "Light-Roast Geisha Sparkling Iced Americano",
     "Chairman", "Guest Latte Artist", "Marketing Director",
@@ -184,7 +184,7 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
   const db = seedDb();
   const out = await get(db, "/");
   assert.equal(out.status, 200);
-  // Nav order: 首页 / 团队介绍 / 萃取魔法 / 菜单.
+  // Nav order: 首页 / 关于我们 / 萃取魔法 / 菜单.
   const navOrder = [...out.text.matchAll(/data-view-btn="(\w+)"/g)].map((m) => m[1]);
   assert.deepEqual(navOrder, ["intro", "team", "magic", "menu"]);
 

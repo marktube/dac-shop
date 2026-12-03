@@ -561,18 +561,25 @@ test("m8: QR block absent when the key is empty, present with the /assets/ URL w
   assert.ok(withQrEn.includes("Follow us on WeChat"));
 });
 
-test("m8: QR sits at the homepage bottom-right corner and keeps its natural aspect ratio", async () => {
+test("m8: QR sits in the About Us view (not the homepage) and keeps its natural aspect ratio", async () => {
   const db = seedDb();
   const config = await loadShopConfig(db);
   const html = renderShowcasePage({ ...config, wechatQrImageKey: LIVE_QR_KEY }, [], { lang: "zh" });
-  // The QR block is outside .hero-copy (after its closing div), so it
-  // does not sit in the intro text flow.
-  const copyEnd = html.indexOf('<a class="hero-cta"');
+  // The QR block lives inside the #view-team section, after the team
+  // list — not in the intro view. (The team card itself is a nested
+  // <section>, so the boundary is the magic view's opening, not the
+  // next <section> tag.)
+  const teamAt = html.indexOf('id="view-team"');
+  const magicAt = html.indexOf('id="view-magic"');
   const qrAt = html.indexOf('<div class="wechat-qr">');
-  assert.ok(copyEnd > 0 && qrAt > copyEnd, "QR block comes after the hero copy, not inside it");
-  // Corner positioning + natural ratio: absolute bottom-right, width set
-  // with height auto — never a forced square (the QR poster is portrait).
-  assert.match(html, /\.wechat-qr\{position:absolute;right:[^;]+;bottom:[^;]+;/);
+  assert.ok(teamAt > 0 && qrAt > teamAt, "QR block is inside the About Us (team) view");
+  assert.ok(magicAt > 0 && qrAt < magicAt, "QR block is before the magic view, so it is inside the team section");
+  const introEnd = html.indexOf('</section>', html.indexOf('id="view-intro"'));
+  assert.ok(introEnd > 0 && qrAt > introEnd, "QR block is not in the intro section");
+  // In-flow centred card, not an absolute corner: no absolute
+  // positioning on .wechat-qr, width set with height auto so the
+  // portrait poster keeps its ratio.
+  assert.doesNotMatch(html, /\.wechat-qr\{position:absolute;/);
   assert.match(html, /\.wechat-qr img\{width:[^;]+;height:auto;/);
   assert.doesNotMatch(html, /\.wechat-qr img\{[^}]*height:96px/);
 });

@@ -62,7 +62,7 @@ export interface UiStrings {
   navHome: string;
   navTeam: string;
   navMenu: string;
-  /** Showcase nav for the "萃取魔法" view (M2.7), right of 团队介绍. */
+  /** Showcase nav for the "萃取魔法" view (M2.7), right of 关于我们. */
   navMagic: string;
   /** CTA to the order page (M2.3, / has no ordering of its own). */
   orderNow: string;
@@ -113,9 +113,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     menuPreparing: "菜单正在准备中，稍后再来。",
     openingHoursLabel: "营业时间",
     introHeading: "咖啡厅介绍",
-    teamHeading: "团队",
+    teamHeading: "关于我们",
     navHome: "首页",
-    navTeam: "团队介绍",
+    navTeam: "关于我们",
     navMenu: "菜单",
     navMagic: "萃取魔法",
     orderNow: "去点单",
@@ -162,9 +162,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     menuPreparing: "The menu is being prepared — please come back later.",
     openingHoursLabel: "Opening hours",
     introHeading: "About the Café",
-    teamHeading: "Our Team",
+    teamHeading: "About Us",
     navHome: "Home",
-    navTeam: "Our Team",
+    navTeam: "About Us",
     navMenu: "Menu",
     navMagic: "Brewing Magic",
     orderNow: "Order now",
