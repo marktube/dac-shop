@@ -220,7 +220,7 @@ const CSS = [
   ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-copy .meta{font-size:13px;opacity:.92;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  ".hero-copy .meta{font-size:13px;opacity:1;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-cta{display:inline-block;background:#8a5a2b;color:#fff;padding:11px 22px;border-radius:22px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
   ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
   ".view-panel .inner{max-width:640px;margin:0 auto}",
