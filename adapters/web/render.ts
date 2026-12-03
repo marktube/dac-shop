@@ -638,6 +638,9 @@ function orderScriptHtml(lang: Lang): string {
     "  var reqText=document.getElementById('requested_text').value.trim();",
     "  var note=document.getElementById('note').value.trim();",
     `  if(!name||!contact||!reqText){errorEl.textContent=${jsStr(t.fillRequired)};return;}`,
+    `  if(name.length>20||/[\\u0000-\\u001F\\u007F-\\u009F]/.test(name)){errorEl.textContent=${jsStr(t.invalidName)};return;}`,
+    `  if(!/^1[3-9]\\d{9}$/.test(contact)){errorEl.textContent=${jsStr(t.invalidContact)};return;}`,
+    `  if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(reqText)){errorEl.textContent=${jsStr(t.invalidTime)};return;}`,
     "  body.customer_name=name;",
     "  body.contact=contact;",
     "  body.requested_text=reqText;",
@@ -710,9 +713,9 @@ export function renderOrderPage(
     `<section class="card"><h3>${esc(t.checkoutTitle)}</h3><form class="checkout" id="checkout-form">` +
     `<div class="radio-row">${modeRadios}</div>` +
     `<div id="desk-field" style="display:none"><label for="desk_no">${esc(t.deskLabel)}</label><input type="text" id="desk_no" maxlength="100" placeholder="${esc(t.deskPlaceholder)}"></div>` +
-    `<label for="customer_name">${esc(t.nameLabel)} <span class="req">*</span></label><input type="text" id="customer_name" maxlength="50" placeholder="${esc(t.namePlaceholder)}" required>` +
-    `<label for="contact">${esc(t.contactLabel)} <span class="req">*</span></label><input type="tel" id="contact" maxlength="100" placeholder="${esc(t.contactPlaceholder)}" required>` +
-    `<label for="requested_text">${esc(t.timeLabel)} <span class="req">*</span></label><input type="text" id="requested_text" maxlength="100" placeholder="${esc(t.timePlaceholder)}" required>` +
+    `<label for="customer_name">${esc(t.nameLabel)} <span class="req">*</span></label><input type="text" id="customer_name" maxlength="20" placeholder="${esc(t.namePlaceholder)}" required>` +
+    `<label for="contact">${esc(t.contactLabel)} <span class="req">*</span></label><input type="tel" id="contact" maxlength="11" inputmode="numeric" pattern="1[3-9][0-9]{9}" placeholder="${esc(t.contactPlaceholder)}" required>` +
+    `<label for="requested_text">${esc(t.timeLabel)} <span class="req">*</span></label><input type="time" id="requested_text" required>` +
     `<label for="note">${esc(t.orderNoteLabel)}</label><textarea id="note" maxlength="500"></textarea>` +
     `<div id="order-error" role="alert"></div>` +
     `</form></section></main>` +

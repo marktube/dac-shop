@@ -32,7 +32,6 @@ export interface UiStrings {
   contactLabel: string;
   contactPlaceholder: string;
   timeLabel: string;
-  timePlaceholder: string;
   orderNoteLabel: string;
   submitOrder: string;
   submitting: string;
@@ -41,6 +40,9 @@ export interface UiStrings {
   remove: string;
   total: string;
   fillRequired: string;
+  invalidContact: string;
+  invalidName: string;
+  invalidTime: string;
   busy: string;
   orderFailed: string;
   networkError: string;
@@ -80,9 +82,8 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     nameLabel: "称呼",
     namePlaceholder: "怎么称呼你",
     contactLabel: "联系方式",
-    contactPlaceholder: "微信 / 电话",
+    contactPlaceholder: "11 位手机号",
     timeLabel: "取餐 / 送达时间",
-    timePlaceholder: "例如：现在做 / 10 分钟后 / 15:30",
     orderNoteLabel: "整单备注（可选）",
     submitOrder: "提交订单",
     submitting: "提交中…",
@@ -91,6 +92,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     remove: "移除",
     total: "合计",
     fillRequired: "请填写称呼、联系方式和取餐 / 送达时间。",
+    invalidContact: "联系方式必须是 11 位大陆手机号。",
+    invalidName: "称呼最多 20 个字符，且不能包含不可打印字符。",
+    invalidTime: "请选择取餐 / 送达时间（精确到分钟）。",
     busy: "现在太忙了，稍后再试。",
     orderFailed: "下单失败，请重试。",
     networkError: "网络异常，请重试。",
@@ -123,9 +127,8 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     nameLabel: "Name",
     namePlaceholder: "What should we call you?",
     contactLabel: "Contact",
-    contactPlaceholder: "WeChat / phone",
+    contactPlaceholder: "11-digit mobile number",
     timeLabel: "Pickup / delivery time",
-    timePlaceholder: "e.g. now / in 10 minutes / 15:30",
     orderNoteLabel: "Order note (optional)",
     submitOrder: "Place order",
     submitting: "Placing order…",
@@ -134,6 +137,9 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     remove: "Remove",
     total: "Total",
     fillRequired: "Please fill in your name, contact and pickup / delivery time.",
+    invalidContact: "Contact must be an 11-digit mainland mobile number.",
+    invalidName: "Name must be at most 20 printable characters.",
+    invalidTime: "Select a pickup / delivery time (to the minute).",
     busy: "We are busy right now — please try again later.",
     orderFailed: "Order failed — please try again.",
     networkError: "Network error — please try again.",

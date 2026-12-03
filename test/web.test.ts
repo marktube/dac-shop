@@ -34,6 +34,35 @@ test("web: valid order request passes validation", () => {
   assert.equal(req.order_uuid, "123e4567-e89b-12d3-a456-426614174000");
 });
 
+test("web: checkout identity rules — 11-digit mainland mobile, 20 printable chars, HH:MM time", () => {
+  const base = {
+    order_uuid: "123e4567-e89b-12d3-a456-426614174000",
+    lines: [{ product_id: "latte", qty: 1 }],
+    fulfillment_mode: "pickup",
+    source: "direct",
+    customer_name: "阿超",
+    contact: "13800000000",
+    requested_text: "15:30",
+  };
+  // Valid: 11-digit mobile, short name, HH:MM.
+  assert.doesNotThrow(() => validateCreateOrderRequest(base));
+  // Contact: WeChat id / short / wrong prefix / 12 digits / spaced all rejected.
+  for (const bad of ["wechat123", "1380000000", "23800000000", "138000000000", "138 0000 0000"]) {
+    assert.throws(() => validateCreateOrderRequest({ ...base, contact: bad }), OrderRequestError, `contact ${bad}`);
+  }
+  // Name: over 20 chars / control character rejected.
+  assert.throws(
+    () => validateCreateOrderRequest({ ...base, customer_name: "一二三四五六七八九十一二三四五六七八九十一" }),
+    OrderRequestError,
+  );
+  assert.throws(() => validateCreateOrderRequest({ ...base, customer_name: "阿超\u0007" }), OrderRequestError);
+  // Time: free text / seconds / bad hour / single-digit hour rejected; HH:MM accepted.
+  for (const bad of ["现在做", "10 分钟后", "15:30:00", "25:00", "9:30"]) {
+    assert.throws(() => validateCreateOrderRequest({ ...base, requested_text: bad }), OrderRequestError, `time ${bad}`);
+  }
+  assert.doesNotThrow(() => validateCreateOrderRequest({ ...base, requested_text: "09:05" }));
+});
+
 test("web: bad UUID / empty lines / missing fulfilment are rejected", () => {
   assert.throws(
     () =>

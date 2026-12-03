@@ -50,7 +50,8 @@ export interface CreateOrderRequest {
   customer_name?: string;
   contact?: string;
   requested_at?: number;
-  /** Requested pickup/delivery time exactly as typed (free text). */
+  /** Requested pickup/delivery time as HH:MM (24-hour, minute precision),
+   *  picked with a time input — no longer free text. */
   requested_text?: string;
   fulfillment_fields?: Record<string, string>;
   note?: string;
@@ -58,11 +59,19 @@ export interface CreateOrderRequest {
 
 /** Field length caps (defence against oversized bodies; the 1 MB body cap
  *  stays at the HTTP layer). */
-export const MAX_NAME_LEN = 50;
-export const MAX_CONTACT_LEN = 100;
+export const MAX_NAME_LEN = 20;
+export const MAX_CONTACT_LEN = 11;
 export const MAX_TEXT_LEN = 100;
 export const MAX_NOTE_LEN = 500;
 export const MAX_LINE_NOTE_LEN = 200;
+
+/** Mainland China mobile: 11 digits, 1 + [3-9] + 9 digits. */
+export const MAINLAND_MOBILE_RE = /^1[3-9]\d{9}$/;
+/** Requested pickup/delivery time: HH:MM, 24-hour, minute precision. */
+export const REQUESTED_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Non-printable characters: Unicode control + format (incl. zero-width
+ *  and bidi overrides) — a name must contain only printable characters. */
+export const NON_PRINTABLE_RE = /[\p{Cc}\p{Cf}]/u;
 
 export const ORDER_SOURCES: readonly string[] = ["wechat_link", "direct", "share"];
 
@@ -148,27 +157,35 @@ export function validateCreateOrderRequest(body: unknown): CreateOrderRequest {
   }
   // M2.1: checkout identity is required — an order without a name, a
   // contact and a pickup/delivery time cannot be fulfilled or chased.
-  // Whitespace-only counts as missing.
-  if (typeof b.customer_name !== "string" || b.customer_name.trim().length === 0) {
+  // Whitespace-only counts as missing. M2.9: the name is capped at 20
+  // printable characters, the contact must be an 11-digit mainland
+  // mobile number, and the time is a HH:MM pick (minute precision).
+  const name = typeof b.customer_name === "string" ? b.customer_name.trim() : "";
+  if (name.length === 0) {
     throw new OrderRequestError("customer_name is required");
   }
-  if (b.customer_name.length > MAX_NAME_LEN) {
-    throw new OrderRequestError(`customer_name must be a string up to ${MAX_NAME_LEN} chars`);
+  if (name.length > MAX_NAME_LEN) {
+    throw new OrderRequestError(`customer_name must be at most ${MAX_NAME_LEN} printable characters`);
   }
-  if (typeof b.contact !== "string" || b.contact.trim().length === 0) {
+  if (NON_PRINTABLE_RE.test(name)) {
+    throw new OrderRequestError("customer_name must contain only printable characters");
+  }
+  const contact = typeof b.contact === "string" ? b.contact.trim() : "";
+  if (contact.length === 0) {
     throw new OrderRequestError("contact is required");
   }
-  if (b.contact.length > MAX_CONTACT_LEN) {
-    throw new OrderRequestError(`contact must be a string up to ${MAX_CONTACT_LEN} chars`);
+  if (!MAINLAND_MOBILE_RE.test(contact)) {
+    throw new OrderRequestError("contact must be an 11-digit mainland mobile number");
   }
   if (b.requested_at !== undefined && !Number.isInteger(b.requested_at)) {
     throw new OrderRequestError("requested_at must be an integer epoch (ms)");
   }
-  if (typeof b.requested_text !== "string" || b.requested_text.trim().length === 0) {
+  const reqText = typeof b.requested_text === "string" ? b.requested_text.trim() : "";
+  if (reqText.length === 0) {
     throw new OrderRequestError("requested_text is required");
   }
-  if (b.requested_text.length > MAX_TEXT_LEN) {
-    throw new OrderRequestError(`requested_text must be a string up to ${MAX_TEXT_LEN} chars`);
+  if (!REQUESTED_TIME_RE.test(reqText)) {
+    throw new OrderRequestError("requested_text must be a time HH:MM (24-hour, minute precision)");
   }
   if (b.fulfillment_fields !== undefined) {
     if (typeof b.fulfillment_fields !== "object" || b.fulfillment_fields === null) {

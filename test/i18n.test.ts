@@ -214,6 +214,14 @@ test("showcase: /order is still the full ordering page in both languages", async
   assert.ok(zh.text.includes('href="/order?lang=en"'), "toggle preserves /order path");
   assert.ok(zh.text.includes('id="checkout-form"'), "checkout form present");
   assert.ok(zh.text.includes('id="customer_name"'), "name field present");
+  // M2.9: checkout identity controls — name capped at 20 chars, contact
+  // is an 11-digit mobile, time is a minute-precision time picker.
+  assert.ok(zh.text.includes('id="customer_name" maxlength="20"'), "name capped at 20 chars");
+  assert.ok(zh.text.includes('id="contact" maxlength="11"'), "contact capped at 11 digits");
+  assert.ok(zh.text.includes('id="contact" maxlength="11" inputmode="numeric"'), "contact uses a numeric keyboard");
+  assert.ok(zh.text.includes('<input type="time" id="requested_text"'), "time is a time picker, not free text");
+  assert.ok(!zh.text.includes('id="requested_text" maxlength="100"'), "no free-text time field");
+  assert.ok(zh.text.includes("11 位手机号"), "contact placeholder names the mobile rule");
   assert.ok(zh.text.includes("购物车还是空的"), "zh cart script");
 
   const en = await get(db, "/order?lang=en");
@@ -246,7 +254,7 @@ test("showcase: the English order form still submits (API contract unchanged)", 
       fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "Alex",
-      contact: "wechat-alex",
+      contact: "13800000000",
       requested_text: "15:30",
     }),
     db,
