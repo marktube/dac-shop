@@ -90,3 +90,27 @@ ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 upsert. The seed already carries the new values, so a future full seed
 re-apply would set them too — but do not re-apply a full seed just for
 this.)
+
+## Live verification (2026-12-04, after deploy e5b25af)
+
+- `/__health` 200; `/order` 200 — pickup radio only, `deliver_to_desk` radio
+  gone, "送餐到工位" count 0 (the one remaining `deliver_to_desk` string
+  is the generic desk-field JS toggle, not an option).
+- Live D1: `fulfillment.modes = ["pickup"]`, `shop.pickup_note = 到店自取`,
+  `shop.pickup_note_en = Pickup in store`, `pay.level = 2` (unchanged).
+- Customer cancel: `POST /api/orders/:uuid/cancel` → **410
+  `CUSTOMER_CANCEL_DISABLED`** ("顾客取消已关闭，请联系店家取消订单").
+- Settings page (throwaway owner session, deleted after): contains
+  `✓ 已保存` ×2, `updateConfigRow` ×3, `shop-status-line` ×2,
+  `location.reload` ×0.
+
+## Brand-save feedback fix (commit e5b25af, same deploy)
+
+Root cause of the user's "保存品牌没反馈" report: the save DID work, but
+the success message `已保存，正在刷新…` showed for only 600 ms before
+`window.location.reload()` wiped it — too brief to notice, and after the
+reload the page looked identical, so it felt like nothing happened.
+Fix: both forms (接单控制 + 品牌） now show a persistent `✓ 已保存` and
+update the read-only config table (and the pause status line) in place,
+with no reload. Test `settings form reloads after a successful save`
+updated to assert the new behaviour.
