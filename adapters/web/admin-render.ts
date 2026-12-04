@@ -471,6 +471,10 @@ export function renderAdminSettings(
   const js = [
     "(function(){",
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    // Updates one row of the read-only config table in place, so a save
+    // shows its result without a page reload (the old 600ms reload wiped
+    // the "已保存" message before the user could see it).
+    "function updateConfigRow(key,value){var rows=document.querySelectorAll('.kv-table tbody tr');for(var i=0;i<rows.length;i++){var cells=rows[i].querySelectorAll('td');if(cells.length>=2&&cells[0].textContent===key){cells[1].textContent=value;return;}}}",
     "var err=document.getElementById('settings-error');",
     "var ok=document.getElementById('settings-ok');",
     "document.getElementById('settings-form').addEventListener('submit',function(ev){",
@@ -483,7 +487,7 @@ export function renderAdminSettings(
     "  };",
     "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
     "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
-    "    .then(function(out){if(out.status===200){ok.textContent='已保存，正在刷新…';err.textContent='';setTimeout(function(){window.location.reload();},600);return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
+    "    .then(function(out){if(out.status===200){ok.textContent='✓ 已保存';err.textContent='';updateConfigRow('limits.max_open_orders',body.max_open_orders);updateConfigRow('limits.max_orders_per_min',body.max_orders_per_min);updateConfigRow('shop.paused',body.shop_paused);updateConfigRow('pay.level',body.pay_level);document.getElementById('shop-status-line').textContent='当前接单状态：'+(body.shop_paused==='1'?'已暂停接单':'正常接单中');return;}err.textContent=(out.data&&out.data.message)||'保存失败。';})",
     "    .catch(function(){err.textContent='网络异常，请重试。';});",
     "});",
     // Brand form (M8): posts the settings keys directly; empty clears a field.
@@ -498,7 +502,7 @@ export function renderAdminSettings(
     ),
     "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
     "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
-    "    .then(function(out){if(out.status===200){bok.textContent='已保存，正在刷新…';berr.textContent='';setTimeout(function(){window.location.reload();},600);return;}berr.textContent=(out.data&&out.data.message)||'保存失败。';})",
+    "    .then(function(out){if(out.status===200){bok.textContent='✓ 已保存';berr.textContent='';Object.keys(body).forEach(function(k){updateConfigRow(k,body[k]);});return;}berr.textContent=(out.data&&out.data.message)||'保存失败。';})",
     "    .catch(function(){berr.textContent='网络异常，请重试。';});",
     "});",
     "})();",
@@ -513,7 +517,7 @@ export function renderAdminSettings(
   }).join("");
   const body =
     `<h2>设置</h2>` +
-    `<p><strong>当前接单状态：${paused ? "已暂停接单" : "正常接单中"}</strong></p>` +
+    `<p><strong id="shop-status-line">当前接单状态：${paused ? "已暂停接单" : "正常接单中"}</strong></p>` +
     `<h3>接单控制</h3>` +
     `<form class="admin" id="settings-form">` +
     `<label>同时未完成单上限（留空 = 不限） <input type="text" id="max_open_orders" value="${limits.max_open_orders ?? ""}" inputmode="numeric" placeholder="如 20"></label>` +

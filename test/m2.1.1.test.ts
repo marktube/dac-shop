@@ -26,9 +26,14 @@ test("settings page shows the current pause state", () => {
   assert.doesNotMatch(openHtml, /id="shop_paused" checked/);
 });
 
-test("settings form reloads after a successful save", () => {
+test("settings save shows a persistent confirmation instead of reloading", () => {
   const html = renderAdminSettings(ctx(false), {}, {}, false);
-  assert.match(html, /window\.location\.reload\(\)/);
+  // No auto-reload: the old 600ms reload wiped the "已保存" message
+  // before the user could see it. The success message now stays, and
+  // the read-only config table is updated in place.
+  assert.doesNotMatch(html, /window\.location\.reload\(\)/);
+  assert.match(html, /✓ 已保存/);
+  assert.match(html, /updateConfigRow\(/);
 });
 
 test("orders list shows a banner while paused", () => {
