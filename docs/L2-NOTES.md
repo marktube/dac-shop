@@ -165,3 +165,10 @@ already exist).
 - /admin/status (same session): HTTP 200, 今日收款对账 section present.
 - Live D1 has no `pay.*` settings yet, so `pay.level` defaults to 1 — L1 behaviour unchanged until the owner uploads the merchant QR code(s) and flips the dropdown to 2.
 - Note: the first two live-check attempts returned 302 because the throwaway-session script hashed the token as raw bytes (`sha256(bytes.fromhex(token))`); the real `hashSessionToken` is SHA-256 of the token string as UTF-8. Fixed in the check script; the two orphan wrong-hash sessions were deleted.
+
+## Merchant code wired in + L2 enabled (2026-12-04 ~12:10)
+
+- Owner's WeChat Pay merchant code (第一深情咖啡厅, 经营 badge) uploaded to R2 as `images/d56a82a818cc-wechat-pay-qr.jpg` (JPEG 1170x1618, 199,708 bytes; GET-back sha256 identical).
+- Live D1: `brand.pay_qr_wechat_image_key` set to that key; `pay.level` flipped to `2`.
+- End-to-end live verification (test order inserted directly in D1, deleted after): /o/:token for an L2 unpaid order returns 200 with the QR image, amount + pickup number, and "付款后请等待店家确认"; /admin/settings shows pay.level=2 selected and the QR key field filled.
+- Alipay merchant code not yet provided (only WeChat so far); `brand.pay_qr_alipay_image_key` still empty. New orders from now on are pay_level=2. Existing L1 orders (#026/#027) are unaffected.
