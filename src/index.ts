@@ -79,7 +79,7 @@ export default {
     if (url.pathname.startsWith("/a/")) {
       return handleAnswerRequest(request, db, aiOpts);
     }
-    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname.startsWith("/api/admin/")) {
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname.startsWith("/api/admin/") || url.pathname === "/staff" || url.pathname.startsWith("/staff/")) {
       const adminEnv: AdminEnv = {
         passphraseHash: env.ADMIN_PASSPHRASE_HASH,
         passphraseSalt: env.ADMIN_PASSPHRASE_SALT,
