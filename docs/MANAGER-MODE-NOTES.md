@@ -55,3 +55,20 @@ INSERT lists the role column explicitly.
   `/manager`; owner behaviour unchanged.
 - Not verified live: branch not pushed or deployed (parent to verify
   after applying migration 0006 to live D1).
+
+## Live verification (2026-12-04, after deploy 6e7448a)
+
+Migration 0006 applied to live D1 first (bind_codes.role column added;
+existing codes default to 'staff'). Then:
+- `/manager/join` → 200 (form posts to /manager/join); unauthenticated
+  `/manager` → 302 to /manager/join.
+- Issue manager code → 200 (8 digits); issue staff code → 200.
+- Staff code at /manager/join → 403 "码无效…" and the code was NOT burned
+  (it still joined at /staff/join afterwards → 302). Role-bound codes work.
+- Manager code at /manager/join → 302; manager `/manager` → 200 (shows
+  产品经理 + 菜单）.
+- Manager `/staff` → 302 to /manager; manager `/admin` → 302 to /manager;
+  manager `/api/admin/orders` → 403.
+- Manager menu write verified live: banana-latte available 0 → 200, then
+  back to 1 → 200; final state confirmed available=1 via /api/menu.
+- All test sessions deleted after verification.
