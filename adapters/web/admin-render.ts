@@ -216,7 +216,7 @@ function staffCodeScriptHtml(): string {
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
     "btn.addEventListener('click',function(){",
     "  btn.disabled=true;ok.textContent='';err.textContent='';",
-    "  fetch('/api/admin/staff-codes',{method:'POST',credentials:'same-origin',headers:{'x-csrf-token':csrf}})",
+    "  fetch('/api/admin/staff-codes',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({})})",
     "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
     "    .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（10 分钟内有效，只显示一次）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
     "    .catch(function(){btn.disabled=false;err.textContent='网络异常，请重试。';});",
