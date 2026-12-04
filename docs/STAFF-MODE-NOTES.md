@@ -114,3 +114,16 @@ Fix: both forms (接单控制 + 品牌） now show a persistent `✓ 已保存` 
 update the read-only config table (and the pause status line) in place,
 with no reload. Test `settings form reloads after a successful save`
 updated to assert the new behaviour.
+
+## Staff join-code button (commit 19e1fa1, live 2026-12-04)
+
+Gap found when the owner asked how staff mode is entered: the join flow
+(`/admin/staff/join` + 8-digit one-time code, 10 min expiry) existed since
+M3, but the owner had no UI to issue a code — `POST /api/admin/staff-codes`
+was only reachable by hand. The orders page now has an owner-only
+"店员加入码" section with a "生成加入码" button (code shown once, 10 min
+validity noted). Live-verified end to end: issue code → 200 (8 digits);
+join with the code → 302 + staff session cookie; staff `/admin` → 200
+(shows 店员， no join-code button); staff `/admin/settings` and
+`/admin/menu` → 403. All test sessions deleted after verification.
+Tests: 195 pass.
