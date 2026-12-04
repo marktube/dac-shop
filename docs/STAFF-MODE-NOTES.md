@@ -127,3 +127,16 @@ join with the code → 302 + staff session cookie; staff `/admin` → 200
 (shows 店员， no join-code button); staff `/admin/settings` and
 `/admin/menu` → 403. All test sessions deleted after verification.
 Tests: 195 pass.
+
+## Join-code button JSON-body fix (commit 2f42c50, live 2026-12-04)
+
+The owner reported clicking "生成加入码" showed "Request body is not valid
+JSON". Root cause: the button's fetch sent no body, but the admin API
+parses every POST body as JSON (`JSON.parse("")` throws). The button now
+posts an empty JSON object, like every other admin API call. Lesson: the
+earlier live check issued the code by hand with `-d '{}'`, so it never
+exercised the button's actual request — a button must be verified through
+its own request shape. Re-verified end to end after the fix: issue code
+→ 200 (8 digits); join → 302; staff `/admin` → 200; staff
+`/admin/settings` → 403. Test sessions deleted. Regression test asserts
+the rendered script contains `body:JSON.stringify({})`. Tests: 195 pass.
