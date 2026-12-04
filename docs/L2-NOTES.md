@@ -157,3 +157,11 @@ already exist).
   a code for the counter, that copy needs the usual physical checks.
 - L3 (online payment) stays un-designed: it needs a certified entity,
   a merchant number, and ICP filing for dac.liuyc.uk.
+
+## Live verification (2026-12-04 ~09:05, main HEAD 49ba9e8)
+
+- `/__health`, `/`, `/order` all 200 after the Workers Builds deploy.
+- /admin/settings (throwaway owner session, deleted after): HTTP 200, 支付方式 dropdown present with 到店付（L1） selected, 商户收款码（L2） option present; 微信商户收款码图片 key and 支付宝商户收款码图片 key fields present.
+- /admin/status (same session): HTTP 200, 今日收款对账 section present.
+- Live D1 has no `pay.*` settings yet, so `pay.level` defaults to 1 — L1 behaviour unchanged until the owner uploads the merchant QR code(s) and flips the dropdown to 2.
+- Note: the first two live-check attempts returned 302 because the throwaway-session script hashed the token as raw bytes (`sha256(bytes.fromhex(token))`); the real `hashSessionToken` is SHA-256 of the token string as UTF-8. Fixed in the check script; the two orphan wrong-hash sessions were deleted.
