@@ -168,3 +168,17 @@ The owner asked staff login to live outside /admin. New layout:
 
 Tests: 199 pass (3 new staff-path tests: join page + old-path redirect,
 full join flow + staff logout, owner keeps /admin + login routing).
+
+## Router fix for /staff (commit 486ee59, live 2026-12-04)
+
+The /staff move first deployed with the routes live in handleAdminRequest
+but the Worker entry point (src/index.ts) still only routed /admin* there
+— so /staff/join 404d live while every handler-level test passed. Fix:
+src/index.ts now routes /staff and /staff/* to handleAdminRequest. Added
+test/router.test.ts, which goes through the real Worker fetch entry point
+so a routing gap cannot slip through again (a new area path must be added
+to the router condition AND covered by a router-level test). Re-verified
+end to end after the fix: /staff/join → 200 (form posts to /staff/join);
+issue code → 200 (8 digits); join at /staff/join → 302; staff /staff →
+200 (shows 店员， zero /admin hrefs); staff /admin → 302 to /staff.
+Test sessions deleted. Tests: 202 pass.
