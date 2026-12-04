@@ -186,8 +186,44 @@ export function renderAdminOrders(
       : `<table class="admin"><thead><tr><th>取餐号</th><th>状态</th><th>方式</th><th>合计</th><th>称呼</th><th>下单时间</th></tr></thead><tbody>${rows}</tbody></table>`) +
     (total > orders.length
       ? `<div class="btn-row"><a class="btn ghost" href="/admin?date=${esc(filter.order_date)}&status=${esc(filter.status)}&q=${esc(filter.q)}&page=${filter.page + 1}">下一页</a></div>`
+      : "") +
+    // Staff join code (owner only): the staff session itself is created at
+    // /admin/staff/join, but the one-time code has to be issued from here —
+    // without this button the owner had no way to let a staff member in.
+    (ctx.role === "owner"
+      ? `<details><summary>店员加入码</summary>` +
+        `<p class="muted">生成一个 8 位一次性码，店员在 10 分钟内到 <code>/admin/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，过期或用过就作废。</p>` +
+        `<div class="btn-row"><button class="btn" type="button" id="issue-staff-code">生成加入码</button></div>` +
+        `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>`
       : "");
-  return adminShell(ctx, "订单", "orders", body, pollScriptHtml());
+  return adminShell(
+    ctx,
+    "订单",
+    "orders",
+    body,
+    pollScriptHtml() + (ctx.role === "owner" ? staffCodeScriptHtml() : ""),
+  );
+}
+
+/** Wires the "生成加入码" button (owner only, orders page). */
+function staffCodeScriptHtml(): string {
+  const js = [
+    "(function(){",
+    "var btn=document.getElementById('issue-staff-code');",
+    "if(!btn){return;}",
+    "var ok=document.getElementById('staff-code-ok');",
+    "var err=document.getElementById('staff-code-error');",
+    "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    "btn.addEventListener('click',function(){",
+    "  btn.disabled=true;ok.textContent='';err.textContent='';",
+    "  fetch('/api/admin/staff-codes',{method:'POST',credentials:'same-origin',headers:{'x-csrf-token':csrf}})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（10 分钟内有效，只显示一次）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
+    "    .catch(function(){btn.disabled=false;err.textContent='网络异常，请重试。';});",
+    "});",
+    "})();",
+  ].join("\n");
+  return `<script>${js}</script>`;
 }
 
 /** Order detail: full order incl. customer name/contact (admin-only view). */
