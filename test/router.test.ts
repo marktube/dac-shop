@@ -15,7 +15,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 
 function env() {
   const db = new DatabaseSync(":memory:");
-  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql"]) {
+  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql"]) {
     db.exec(readFileSync(`${ROOT}migrations/${m}`, "utf8"));
   }
   db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
@@ -39,4 +39,18 @@ test("router: /admin/staff/join redirects to /staff/join", async () => {
   const res = await worker.fetch(new Request("https://shop.test/admin/staff/join"), env() as never);
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "/staff/join");
+});
+
+test("router: /manager/join renders (not 404) through the Worker entry point", async () => {
+  const res = await worker.fetch(new Request("https://shop.test/manager/join"), env() as never);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /action="\/manager\/join"/);
+  assert.match(html, /产品经理加入/);
+});
+
+test("router: unauthenticated /manager redirects to /manager/join", async () => {
+  const res = await worker.fetch(new Request("https://shop.test/manager"), env() as never);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get("location"), "/manager/join");
 });

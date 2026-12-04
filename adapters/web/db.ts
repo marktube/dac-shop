@@ -244,11 +244,13 @@ export interface ShopDb {
   getSessionByHash(idHash: string): Promise<SessionRow | null>;
   revokeSession(idHash: string): Promise<void>;
   revokeAllSessions(role?: string): Promise<void>;
-  createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void>;
-  /** Atomically consumes a staff bind code (once, before expiry).
-   *  Returns the bound identity id, or null when the code is unknown,
-   *  used, or expired. */
-  consumeBindCode(codeHash: string, nowMs: number): Promise<string | null>;
+  createBindCode(codeHash: string, identityId: string, expiresAt: number, role?: string): Promise<void>;
+  /** Atomically consumes a bind code (once, before expiry). When `role`
+   *  is given, only a code granting that role is consumed — a wrong-role
+   *  attempt leaves the code untouched. Returns the bound identity id
+   *  plus the role the code grants, or null when the code is unknown,
+   *  used, expired, or grants another role. */
+  consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null>;
   createIdentity(id: string, openidHash?: string | null): Promise<void>;
   listPendingOutbox(limit: number): Promise<OutboxRow[]>;
   markOutbox(id: number, status: string, attempts: number): Promise<void>;
@@ -1049,27 +1051,32 @@ export class D1ShopDb implements ShopDb {
     }
   }
 
-  async createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void> {
+  async createBindCode(codeHash: string, identityId: string, expiresAt: number, role = "staff"): Promise<void> {
     await this.db
-      .prepare("INSERT INTO bind_codes (code_hash, identity_id, expires_at, used) VALUES (?, ?, ?, 0)")
-      .bind(codeHash, identityId, expiresAt)
+      .prepare("INSERT INTO bind_codes (code_hash, identity_id, expires_at, used, role) VALUES (?, ?, ?, 0, ?)")
+      .bind(codeHash, identityId, expiresAt, role)
       .run();
   }
 
-  async consumeBindCode(codeHash: string, nowMs: number): Promise<string | null> {
-    // Atomic single-use: only an unused, unexpired row flips to used.
+  async consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null> {
+    // Atomic single-use: only an unused, unexpired row flips to used —
+    // and only when it grants the requested role, so a wrong-role
+    // attempt does not burn the code.
     const updated = await this.db
       .prepare(
-        "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ?",
+        role === undefined
+          ? "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ?"
+          : "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ? AND role = ?",
       )
-      .bind(codeHash, nowMs)
+      .bind(codeHash, nowMs, ...(role === undefined ? [] : [role]))
       .run();
     if ((updated.meta?.changes ?? 0) === 0) return null;
     const row = await this.db
-      .prepare("SELECT identity_id FROM bind_codes WHERE code_hash = ?")
+      .prepare("SELECT identity_id, role FROM bind_codes WHERE code_hash = ?")
       .bind(codeHash)
-      .first<{ identity_id: string }>();
-    return row?.identity_id ?? null;
+      .first<{ identity_id: string; role: string }>();
+    if (!row) return null;
+    return { identityId: row.identity_id, role: row.role };
   }
 
   async createIdentity(id: string, openidHash?: string | null): Promise<void> {
@@ -1419,7 +1426,7 @@ export class MemoryShopDb implements ShopDb {
   private readonly sessions = new Map<string, SessionRow>();
   private readonly bindCodes = new Map<
     string,
-    { identity_id: string; expires_at: number; used: number }
+    { identity_id: string; expires_at: number; used: number; role: string }
   >();
   private readonly identities = new Set<string>();
   private readonly outbox: OutboxRow[] = [];
@@ -1759,15 +1766,16 @@ export class MemoryShopDb implements ShopDb {
     }
   }
 
-  async createBindCode(codeHash: string, identityId: string, expiresAt: number): Promise<void> {
-    this.bindCodes.set(codeHash, { identity_id: identityId, expires_at: expiresAt, used: 0 });
+  async createBindCode(codeHash: string, identityId: string, expiresAt: number, role = "staff"): Promise<void> {
+    this.bindCodes.set(codeHash, { identity_id: identityId, expires_at: expiresAt, used: 0, role });
   }
 
-  async consumeBindCode(codeHash: string, nowMs: number): Promise<string | null> {
+  async consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null> {
     const code = this.bindCodes.get(codeHash);
     if (!code || code.used !== 0 || code.expires_at <= nowMs) return null;
+    if (role !== undefined && code.role !== role) return null;
     code.used = 1;
-    return code.identity_id;
+    return { identityId: code.identity_id, role: code.role };
   }
 
   async createIdentity(id: string, _openidHash?: string | null): Promise<void> {

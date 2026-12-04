@@ -79,7 +79,11 @@ export default {
     if (url.pathname.startsWith("/a/")) {
       return handleAnswerRequest(request, db, aiOpts);
     }
-    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname.startsWith("/api/admin/") || url.pathname === "/staff" || url.pathname.startsWith("/staff/")) {
+    // Every non-owner area must route here too — the /staff move once
+    // shipped handler-level and still 404d live because this condition
+    // only listed /admin. /manager joins the same list, with a
+    // router-level test to prove it (test/router.test.ts).
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/") || url.pathname.startsWith("/api/admin/") || url.pathname === "/staff" || url.pathname.startsWith("/staff/") || url.pathname === "/manager" || url.pathname.startsWith("/manager/")) {
       const adminEnv: AdminEnv = {
         passphraseHash: env.ADMIN_PASSPHRASE_HASH,
         passphraseSalt: env.ADMIN_PASSPHRASE_SALT,

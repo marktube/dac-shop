@@ -51,19 +51,25 @@ test("orders page: staff base path puts every link under /staff", () => {
   assert.match(ownerHtml, /href="\/admin\/logout"/);
 });
 
-test("orders page: owner gets a staff join-code button, staff does not", () => {
+test("orders page: owner gets staff + manager join-code buttons, staff gets neither", () => {
   const filter = { status: "", order_date: "2026-12-02", q: "", page: 1 };
   const ownerHtml = renderAdminOrders(ctx(false), [], 0, filter, 0);
   assert.match(ownerHtml, /生成加入码/);
   assert.match(ownerHtml, /issue-staff-code/);
   assert.match(ownerHtml, /\/api\/admin\/staff-codes/);
-  // The admin API parses every POST body as JSON — the button must send
+  assert.match(ownerHtml, /产品经理加入码/);
+  assert.match(ownerHtml, /issue-manager-code/);
+  assert.match(ownerHtml, /\/api\/admin\/manager-codes/);
+  assert.match(ownerHtml, /\/manager\/join/);
+  // The admin API parses every POST body as JSON — the buttons must send
   // a JSON body, or the server 400s with "Request body is not valid JSON".
-  assert.match(ownerHtml, /staff-codes.*body:JSON\.stringify\(\{\}\)/);
+  // (The shared wire() helper sends it for both buttons.)
+  assert.match(ownerHtml, /body:JSON\.stringify\(\{\}\)/);
   const staffCtx = { ...ctx(false), role: "staff" as const };
   const staffHtml = renderAdminOrders(staffCtx, [], 0, filter, 0);
   assert.doesNotMatch(staffHtml, /生成加入码/);
   assert.doesNotMatch(staffHtml, /issue-staff-code/);
+  assert.doesNotMatch(staffHtml, /issue-manager-code/);
 });
 
 test("orders list shows a banner while paused", () => {

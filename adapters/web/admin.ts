@@ -1,9 +1,12 @@
 // /admin routes (DESIGN.md §5, §12, §12.1, §9.2).
 // All routes fail closed: without a valid, unexpired, unrevoked session
 // the HTML pages redirect to /admin/login and the JSON APIs answer 401.
-// Roles: owner (everything) and staff (orders list/detail + status moves
-// only — menu, settings, staff codes and the status page are owner-only;
-// staff roles stay unsegmented otherwise, §9.3).
+// Roles: owner (everything), staff (orders list/detail + status moves
+// only — menu, settings, staff codes and the status page are owner-only),
+// and manager / 产品经理 (menu only — products, sold-out, delist, image
+// upload; no orders, settings, staff codes or status page). Each role
+// has its own area: /admin, /staff, /manager; a session visiting another
+// role's HTML area is redirected to its own home (§9.3).
 // Login is a form POST (no CSRF token yet — there is no authenticated
 // state to protect — but it is rate-limited per IP). Every other POST
 // requires the CSRF token derived from the session (header
@@ -63,6 +66,7 @@ import {
   renderAdminOrders,
   renderAdminSettings,
   renderAdminStatus,
+  renderManagerJoin,
   renderStaffJoin,
   type AdminPageContext,
 } from "./admin-render.ts";
@@ -176,12 +180,22 @@ function pageContext(
 ): AdminPageContext {
   return {
     config,
-    role: authed.session.role as "owner" | "staff",
+    role: authed.session.role as "owner" | "staff" | "manager",
     csrfToken: deriveCsrfToken(authed.rawToken),
     version: env.version,
     webhookConfigured: Boolean(env.wecomWebhookUrl),
     basePath,
   };
+}
+
+/** Display name for a session role, used in deny messages and the nav. */
+export function roleLabel(role: string): string {
+  return role === "manager" ? "产品经理" : role === "staff" ? "店员" : "店主";
+}
+
+/** Home area for a role: owner /admin, staff /staff, manager /manager. */
+function homeFor(role: string): string {
+  return role === "staff" ? "/staff" : role === "manager" ? "/manager" : "/admin";
 }
 
 function isConfigured(env: AdminEnv): boolean {
@@ -203,10 +217,10 @@ export async function handleAdminRequest(
   const config = await loadShopConfig(db);
   const isApi = path.startsWith("/api/admin/");
 
-  // Public pages: login + staff join.
+  // Public pages: login + staff join + manager join.
   if (method === "GET" && path === "/admin/login") {
     const authed = await resolveSession(request, db, nowMs);
-    if (authed) return redirect(authed.session.role === "staff" ? "/staff" : "/admin");
+    if (authed) return redirect(homeFor(authed.session.role));
     return htmlResponse(renderAdminLogin(config, { configured: isConfigured(env) }));
   }
   if (method === "POST" && path === "/admin/login") {
@@ -218,10 +232,18 @@ export async function handleAdminRequest(
     return htmlResponse(renderStaffJoin(config, {}));
   }
   if (method === "POST" && path === "/staff/join") {
-    return handleStaffJoin(request, db, limiter, config, nowMs);
+    return handleJoin(request, db, limiter, config, nowMs, "staff");
   }
   if (path === "/admin/staff/join") {
     return redirect("/staff/join");
+  }
+  // Manager join lives at /manager/join — same one-time-code flow as
+  // staff, but the code grants the manager role (menu only).
+  if (method === "GET" && path === "/manager/join") {
+    return htmlResponse(renderManagerJoin(config, {}));
+  }
+  if (method === "POST" && path === "/manager/join") {
+    return handleJoin(request, db, limiter, config, nowMs, "manager");
   }
 
   // Everything else needs a session — fail closed.
@@ -229,9 +251,12 @@ export async function handleAdminRequest(
   if (!authed) {
     if (isApi) return errorJson("UNAUTHORIZED", "需要店长登录", 401);
     if (path === "/staff" || path.startsWith("/staff/")) return redirect("/staff/join");
+    if (path === "/manager" || path.startsWith("/manager/")) return redirect("/manager/join");
     return redirect("/admin/login");
   }
   const isOwner = authed.session.role === "owner";
+  const isManager = authed.session.role === "manager";
+  const home = homeFor(authed.session.role);
 
   if (method === "GET" && path === "/admin/logout") {
     await db.revokeSession(hashSessionToken(authed.rawToken));
@@ -241,11 +266,22 @@ export async function handleAdminRequest(
     await db.revokeSession(hashSessionToken(authed.rawToken));
     return redirect("/staff/join", { "set-cookie": clearAdminSessionCookie() });
   }
+  if (method === "GET" && path === "/manager/logout") {
+    await db.revokeSession(hashSessionToken(authed.rawToken));
+    return redirect("/manager/join", { "set-cookie": clearAdminSessionCookie() });
+  }
 
-  // /admin pages are owner-only: a staff session is sent to its own
-  // area instead of being shown a 403 page.
-  if (!isOwner && !isApi && path.startsWith("/admin")) {
-    return redirect("/staff");
+  // Each role has its own HTML area: a session visiting another role's
+  // area is sent home instead of being shown a 403 page. (APIs keep
+  // their own per-endpoint 403s below.)
+  if (!isApi) {
+    if (path.startsWith("/admin") && !isOwner) return redirect(home);
+    if ((path === "/staff" || path.startsWith("/staff/")) && authed.session.role !== "staff") {
+      return redirect(home);
+    }
+    if ((path === "/manager" || path.startsWith("/manager/")) && !isManager) {
+      return redirect(home);
+    }
   }
   const ctx = pageContext(config, authed, env);
 
@@ -286,20 +322,28 @@ export async function handleAdminRequest(
     if (method === "GET" && path === "/staff") {
       return ordersList("/staff");
     }
+    // The manager area IS the menu page: view/create/edit products,
+    // sold-out toggle, delist/relist, image upload. Nothing else lives
+    // here — orders, settings and status are other roles' areas and the
+    // area redirect above already sent those sessions home.
+    if (method === "GET" && path === "/manager") {
+      const products = await db.listProducts();
+      return htmlResponse(renderAdminMenu(pageContext(config, authed, env, "/manager"), products));
+    }
     if (method === "GET" && path === "/admin/menu") {
-      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, "店员账号没有菜单管理权限"), 403);
+      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有菜单管理权限`), 403);
       const products = await db.listProducts();
       return htmlResponse(renderAdminMenu(ctx, products));
     }
     if (method === "GET" && path === "/admin/settings") {
-      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, "店员账号没有设置权限"), 403);
+      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有设置权限`), 403);
       const settings = await db.listSettings();
       return htmlResponse(
         renderAdminSettings(ctx, settings, config.limits, config.paused),
       );
     }
     if (method === "GET" && path === "/admin/status") {
-      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, "店员账号没有状态页权限"), 403);
+      if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有状态页权限`), 403);
       const shopDate = shopDateString(nowMs, config.timezone);
       const [ordersByStatus, products, outboxPending, outboxFailed, failedAnswers, latestWx, latestReport, payments] =
         await Promise.all([
@@ -337,11 +381,13 @@ export async function handleAdminRequest(
     }
 
     // --- Image upload (multipart, not JSON) ---------------------------
-    // POST /api/admin/upload-image (M8): one image file, owner only.
+    // POST /api/admin/upload-image (M8): one image file, owner + manager.
     // CSRF comes from the x-csrf-token header — a multipart form has
     // no JSON _csrf field, so the JSON-body path below cannot serve it.
     if (isApi && method === "POST" && path === "/api/admin/upload-image") {
-      if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+      if (!isOwner && !isManager) {
+        return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有菜单管理权限`, 403);
+      }
       const headerToken = request.headers.get("x-csrf-token") ?? "";
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
@@ -373,6 +419,8 @@ export async function handleAdminRequest(
       return await handleAdminApi(path, db, env, authed, body, nowMs);
     }
     if (method === "GET" && path === "/api/admin/orders") {
+      // The manager never sees orders — not the list, not the poll feed.
+      if (isManager) return errorJson("FORBIDDEN", "产品经理账号没有订单操作权限", 403);
       const filter = {
         status: url.searchParams.get("status") ?? "",
         order_date: url.searchParams.get("date") ?? "",
@@ -400,13 +448,16 @@ export async function handleAdminRequest(
     }
     const apiDetailMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)$/i.exec(path);
     if (method === "GET" && apiDetailMatch) {
+      if (isManager) return errorJson("FORBIDDEN", "产品经理账号没有订单操作权限", 403);
       const order = await db.getOrderByUuid(apiDetailMatch[1] as string);
       if (!order) return errorJson("ORDER_NOT_FOUND", "订单不存在", 404);
       const events = await db.listOrderEvents(order.order_uuid);
       return jsonResponse({ ...adminOrderJson(order), items: order.items, events });
     }
     if (method === "GET" && path === "/api/admin/alerts") {
-      if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有提醒权限", 403);
+      if (!isOwner) {
+        return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有提醒权限`, 403);
+      }
       const [pending, failed] = await Promise.all([
         db.countPendingOutbox(),
         db.countFailedOutbox(),
@@ -428,6 +479,7 @@ export async function handleAdminRequest(
   }
 
   if (isApi) return errorJson("NOT_FOUND", "Not found", 404);
+  if (path === "/manager" || path.startsWith("/manager/")) return redirect("/manager");
   return redirect(path === "/staff" || path.startsWith("/staff/") ? "/staff" : "/admin");
 }
 
@@ -475,44 +527,50 @@ async function handleLogin(
   });
 }
 
-async function handleStaffJoin(
+/** Join flow, shared by staff and manager: consume a one-time bind code
+ *  and create a session with the role the code grants. The code carries
+ *  its role, so a staff code cannot be used at /manager/join (or a
+ *  manager code at /staff/join) — a role mismatch is an invalid code. */
+async function handleJoin(
   request: Request,
   db: ShopDb,
   limiter: RateLimiter,
   config: ShopConfig,
   nowMs: number,
+  role: "staff" | "manager",
 ): Promise<Response> {
+  const render = role === "manager" ? renderManagerJoin : renderStaffJoin;
   const ip = clientIp(request);
   const key = `join:${ip}`;
   if (limiter.isBlocked(key, nowMs)) {
-    return htmlResponse(renderStaffJoin(config, { error: "尝试太多次了，请 15 分钟后再试" }), 429);
+    return htmlResponse(render(config, { error: "尝试太多次了，请 15 分钟后再试" }), 429);
   }
   let code = "";
   try {
     const form = await request.formData();
     code = String(form.get("code") ?? "").trim().toUpperCase();
   } catch {
-    return htmlResponse(renderStaffJoin(config, { error: "提交失败，请重试" }), 400);
+    return htmlResponse(render(config, { error: "提交失败，请重试" }), 400);
   }
   if (!code) {
-    return htmlResponse(renderStaffJoin(config, { error: "请填写一次性码" }), 400);
+    return htmlResponse(render(config, { error: "请填写一次性码" }), 400);
   }
-  const identityId = await db.consumeBindCode(hashToken(code), nowMs);
-  if (!identityId) {
+  const bound = await db.consumeBindCode(hashToken(code), nowMs, role);
+  if (!bound) {
     limiter.recordFailure(key, nowMs);
-    return htmlResponse(renderStaffJoin(config, { error: "码无效、已用过或已过期，请找店主重新发一个" }), 403);
+    return htmlResponse(render(config, { error: "码无效、已用过或已过期，请找店主重新发一个" }), 403);
   }
   limiter.reset(key);
-  await db.createIdentity(identityId, null);
+  await db.createIdentity(bound.identityId, null);
   const token = generateSessionToken();
   await db.createSession({
     idHash: hashSessionToken(token),
-    identityId,
-    role: "staff",
+    identityId: bound.identityId,
+    role,
     expiresAt: nowMs + SESSION_TTL_MS,
     createdAt: nowMs,
   });
-  return redirect("/staff", {
+  return redirect(homeFor(role), {
     "set-cookie": adminSessionCookie(token, SESSION_TTL_MS / 1000),
   });
 }
@@ -526,13 +584,21 @@ async function handleAdminApi(
   nowMs: number,
 ): Promise<Response> {
   const isOwner = authed.session.role === "owner";
+  const isManager = authed.session.role === "manager";
   const b = (body ?? {}) as Record<string, unknown>;
+
+  // The manager never touches orders — no pay, refund, status moves,
+  // and no order reads. (Staff keep the order operations they had.)
+  const orderForbidden = isManager
+    ? errorJson("FORBIDDEN", "产品经理账号没有订单操作权限", 403)
+    : null;
 
   // M2.1: confirm in-store payment (owner + staff — the person at the
   // till confirms the money arrived). pay_status unpaid -> confirmed
   // only; anything else is a 409.
   const payMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/pay$/i.exec(path);
   if (payMatch) {
+    if (orderForbidden) return orderForbidden;
     try {
       const confirmed = await db.confirmPayment(
         payMatch[1] as string,
@@ -566,7 +632,10 @@ async function handleAdminApi(
   // the refund in the shop.
   const refundMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/refund$/i.exec(path);
   if (refundMatch) {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有退款权限", 403);
+    if (orderForbidden) return orderForbidden;
+    if (!isOwner) {
+      return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有退款权限`, 403);
+    }
     try {
       const refunded = await db.refundPayment(
         refundMatch[1] as string,
@@ -586,6 +655,7 @@ async function handleAdminApi(
 
   const statusMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/status$/i.exec(path);
   if (statusMatch) {
+    if (orderForbidden) return orderForbidden;
     const to = b.to_status;
     if (typeof to !== "string" || !(to in ORDER_TRANSITIONS)) {
       return errorJson("INVALID_REQUEST", "to_status 非法", 400);
@@ -607,9 +677,18 @@ async function handleAdminApi(
     }
   }
 
+  // Menu endpoints are owner + manager. The manager's whole job is the
+  // menu; staff may not touch it at all.
+  const canMenu = isOwner || isManager;
+  const menuForbidden = errorJson(
+    "FORBIDDEN",
+    `${roleLabel(authed.session.role)}账号没有菜单管理权限`,
+    403,
+  );
+
   const availMatch = /^\/api\/admin\/products\/([A-Za-z0-9_-]+)\/available$/i.exec(path);
   if (availMatch) {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+    if (!canMenu) return menuForbidden;
     const available = b.available;
     if (available !== 0 && available !== 1) {
       return errorJson("INVALID_REQUEST", "available 只能是 0 或 1", 400);
@@ -622,7 +701,7 @@ async function handleAdminApi(
   // M8 (FIX B): 下架 / 上架 — same owner + CSRF pattern as /available.
   const listedMatch = /^\/api\/admin\/products\/([A-Za-z0-9_-]+)\/listed$/i.exec(path);
   if (listedMatch) {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+    if (!canMenu) return menuForbidden;
     const listed = b.listed;
     if (listed !== 0 && listed !== 1) {
       return errorJson("INVALID_REQUEST", "listed 只能是 0 或 1", 400);
@@ -633,12 +712,14 @@ async function handleAdminApi(
   }
 
   if (path === "/api/admin/products" || /^\/api\/admin\/products\/([A-Za-z0-9_-]+)$/i.test(path)) {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有菜单管理权限", 403);
+    if (!canMenu) return menuForbidden;
     return handleProductUpsert(path, db, b, nowMs);
   }
 
   if (path === "/api/admin/settings") {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有设置权限", 403);
+    if (!isOwner) {
+      return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有设置权限`, 403);
+    }
     const parsed = parseSettingsBody(b);
     if (typeof parsed === "string") return errorJson("INVALID_REQUEST", parsed, 400);
     for (const [key, value] of parsed) await db.setSetting(key, value);
@@ -646,7 +727,9 @@ async function handleAdminApi(
   }
 
   if (path === "/api/admin/staff-codes") {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号不能发加入码", 403);
+    if (!isOwner) {
+      return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号不能发加入码`, 403);
+    }
     const code = generateStaffCode();
     const identityId = crypto.randomUUID();
     await db.createBindCode(hashToken(code), identityId, nowMs + BIND_CODE_TTL_MS);
@@ -655,8 +738,22 @@ async function handleAdminApi(
     return jsonResponse({ code, expires_at: nowMs + BIND_CODE_TTL_MS });
   }
 
+  // Manager codes: same one-time-code flow as staff codes, but the row
+  // carries role "manager", so the code only joins at /manager/join.
+  if (path === "/api/admin/manager-codes") {
+    if (!isOwner) {
+      return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号不能发加入码`, 403);
+    }
+    const code = generateStaffCode();
+    const identityId = crypto.randomUUID();
+    await db.createBindCode(hashToken(code), identityId, nowMs + BIND_CODE_TTL_MS, "manager");
+    return jsonResponse({ code, expires_at: nowMs + BIND_CODE_TTL_MS });
+  }
+
   if (path === "/api/admin/alerts/deliver") {
-    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有提醒权限", 403);
+    if (!isOwner) {
+      return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有提醒权限`, 403);
+    }
     const summary = await deliverPendingAlerts(db, {
       webhookUrl: env.wecomWebhookUrl,
       fetchFn: env.fetchFn,

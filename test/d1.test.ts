@@ -64,6 +64,7 @@ function liveDb(): D1ShopDb {
   db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0005_m8_listed.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0006_manager_role.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
   return new D1ShopDb(new SqliteD1(db));
 }

@@ -447,7 +447,7 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
   const code = String(issued.json?.code ?? "");
   assert.equal(code.length, 8);
   // The code hash is stored, never the code itself.
-  assert.equal(await db.consumeBindCode(hashToken("WRONGCODE"), NOW), null);
+  assert.equal(await db.consumeBindCode(hashToken("WRONGCODE"), NOW, "staff"), null);
   const joined = await callAdmin(db, formReq("/staff/join", { code }));
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/staff");

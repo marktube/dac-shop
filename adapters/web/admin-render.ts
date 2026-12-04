@@ -16,20 +16,27 @@ import type { ConfirmedPayment, OrderEventRow, OrderRow, ProductRow } from "./db
 
 export interface AdminPageContext {
   config: ShopConfig;
-  role: "owner" | "staff";
+  role: "owner" | "staff" | "manager";
   csrfToken: string;
   version: string;
   webhookConfigured: boolean;
   /**
-   * Area the page is served under: "/admin" (owner area) or "/staff"
-   * (staff area). All page links (nav, order rows, pagination, logout)
-   * are built off this so staff pages never point at /admin. Defaults
-   * to "/admin" when absent.
+   * Area the page is served under: "/admin" (owner area), "/staff"
+   * (staff area) or "/manager" (manager area). All page links (nav,
+   * order rows, pagination, logout) are built off this so a role's
+   * pages never point at another area. Defaults to "/admin" when absent.
    */
   basePath?: string;
 }
 
-/** The area a page belongs to — "/admin" unless the context says "/staff". */
+/** Display name for a session role, shown in the admin nav. */
+const ROLE_LABELS: Record<AdminPageContext["role"], string> = {
+  owner: "店主",
+  staff: "店员",
+  manager: "产品经理",
+};
+
+/** The area a page belongs to — "/admin" unless the context says otherwise. */
 function areaBase(ctx: AdminPageContext): string {
   return ctx.basePath ?? "/admin";
 }
@@ -65,22 +72,25 @@ const ADMIN_CSS = [
 
 function navHtml(ctx: AdminPageContext, active: string): string {
   const base = areaBase(ctx);
-  // The staff area (/staff) shows only the orders link — menu, settings
-  // and status live in the owner area and staff are redirected there
-  // anyway. Links are built off the area base so a staff page never
-  // points at /admin (and vice versa).
+  // Each area shows only its own links — the staff area (/staff) only
+  // orders, the manager area (/manager) only the menu; menu, settings
+  // and status live in the owner area and other roles are redirected
+  // there anyway. Links are built off the area base so a role's page
+  // never points at another area (and vice versa).
   const links =
     base === "/staff"
       ? `<a href="/staff"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>`
-      : ctx.role === "owner"
-        ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
-          `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
-          `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
-          `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
-        : `<a href="/admin" style="font-weight:700">订单</a>`;
+      : base === "/manager"
+        ? `<a href="/manager"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>`
+        : ctx.role === "owner"
+          ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
+            `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
+            `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
+            `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
+          : `<a href="/admin" style="font-weight:700">订单</a>`;
   return (
     `<nav class="admin-nav">${links}<span class="spacer"></span>` +
-    `<span class="muted">店长管理 · ${ctx.role === "owner" ? "店主" : "店员"}</span>` +
+    `<span class="muted">店长管理 · ${ROLE_LABELS[ctx.role]}</span>` +
     `<a href="${base}/logout">退出</a></nav>`
   );
 }
@@ -210,37 +220,49 @@ export function renderAdminOrders(
     // Staff join code (owner only): the staff session itself is created at
     // /staff/join, but the one-time code has to be issued from here —
     // without this button the owner had no way to let a staff member in.
+    // The manager code below is the same flow for the manager role.
     (ctx.role === "owner"
       ? `<details><summary>店员加入码</summary>` +
         `<p class="muted">生成一个 8 位一次性码，店员在 10 分钟内到 <code>/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，过期或用过就作废。</p>` +
         `<div class="btn-row"><button class="btn" type="button" id="issue-staff-code">生成加入码</button></div>` +
-        `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>`
+        `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>` +
+        `<details><summary>产品经理加入码</summary>` +
+        `<p class="muted">生成一个 8 位一次性码，产品经理在 10 分钟内到 <code>/manager/join</code> 输入即可进入产品经理模式（只能查看和修改菜单，不能看单、改设置）。码只显示一次，过期或用过就作废。</p>` +
+        `<div class="btn-row"><button class="btn" type="button" id="issue-manager-code">生成加入码</button></div>` +
+        `<div class="ok" id="manager-code-ok"></div><div class="error" id="manager-code-error" role="alert"></div></details>`
       : "");
   return adminShell(
     ctx,
     "订单",
     "orders",
     body,
-    pollScriptHtml() + (ctx.role === "owner" ? staffCodeScriptHtml() : ""),
+    pollScriptHtml() + (ctx.role === "owner" ? joinCodesScriptHtml() : ""),
   );
 }
 
-/** Wires the "生成加入码" button (owner only, orders page). */
-function staffCodeScriptHtml(): string {
+/** Wires the "生成加入码" buttons (owner only, orders page). Each button
+ *  posts an empty JSON object: the admin API parses every POST body as
+ *  JSON, and a fetch with no body 400s with "Request body is not valid
+ *  JSON" (the staff button did exactly that on 2026-12-04). */
+function joinCodesScriptHtml(): string {
   const js = [
     "(function(){",
-    "var btn=document.getElementById('issue-staff-code');",
-    "if(!btn){return;}",
-    "var ok=document.getElementById('staff-code-ok');",
-    "var err=document.getElementById('staff-code-error');",
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
-    "btn.addEventListener('click',function(){",
-    "  btn.disabled=true;ok.textContent='';err.textContent='';",
-    "  fetch('/api/admin/staff-codes',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({})})",
-    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
-    "    .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（10 分钟内有效，只显示一次）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
-    "    .catch(function(){btn.disabled=false;err.textContent='网络异常，请重试。';});",
-    "});",
+    "function wire(btnId,okId,errId,endpoint){",
+    "  var btn=document.getElementById(btnId);",
+    "  if(!btn){return;}",
+    "  var ok=document.getElementById(okId);",
+    "  var err=document.getElementById(errId);",
+    "  btn.addEventListener('click',function(){",
+    "    btn.disabled=true;ok.textContent='';err.textContent='';",
+    "    fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({})})",
+    "      .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "      .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（10 分钟内有效，只显示一次）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
+    "      .catch(function(){btn.disabled=false;err.textContent='网络异常，请重试。';});",
+    "  });",
+    "}",
+    "wire('issue-staff-code','staff-code-ok','staff-code-error','/api/admin/staff-codes');",
+    "wire('issue-manager-code','manager-code-ok','manager-code-error','/api/admin/manager-codes');",
     "})();",
   ].join("\n");
   return `<script>${js}</script>`;
@@ -689,16 +711,40 @@ export function renderAdminLogin(
   return pageShell(config, "店长登录", body, `<style>${ADMIN_CSS}</style>`);
 }
 
-/** Staff join page (public): consume a one-time staff code. */
-export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): string {
+/** Join page (public): consume a one-time code. Shared by staff and
+ *  manager — only the title, scope copy and form action differ. */
+function renderJoinPage(
+  config: ShopConfig,
+  opts: { title: string; action: string; hint: string; error?: string | undefined },
+): string {
   const body =
     `<main><section class="card" style="max-width:420px;margin:40px auto">` +
-    `<h2>店员加入</h2>` +
-    `<p class="muted">输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看订单、推进状态。码 10 分钟内有效，只能用一次。</p>` +
-    `<form class="admin" method="post" action="/staff/join">` +
+    `<h2>${esc(opts.title)}</h2>` +
+    `<p class="muted">${esc(opts.hint)}</p>` +
+    `<form class="admin" method="post" action="${esc(opts.action)}">` +
     `<label>一次性码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
     `<div class="btn-row"><button class="btn" type="submit">加入</button></div></form>` +
     (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +
     `</section></main>`;
-  return pageShell(config, "店员加入", body, `<style>${ADMIN_CSS}</style>`);
+  return pageShell(config, opts.title, body, `<style>${ADMIN_CSS}</style>`);
+}
+
+/** Staff join page (public): consume a one-time staff code. */
+export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): string {
+  return renderJoinPage(config, {
+    title: "店员加入",
+    action: "/staff/join",
+    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看订单、推进状态。码 10 分钟内有效，只能用一次。",
+    error: opts.error,
+  });
+}
+
+/** Manager join page (public): consume a one-time manager code. */
+export function renderManagerJoin(config: ShopConfig, opts: { error?: string }): string {
+  return renderJoinPage(config, {
+    title: "产品经理加入",
+    action: "/manager/join",
+    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）。码 10 分钟内有效，只能用一次。",
+    error: opts.error,
+  });
 }
