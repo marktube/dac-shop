@@ -139,6 +139,8 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.hero_image_key", brand.brand?.hero_image_key);
   set("brand.hero_image_key_desktop", brand.brand?.hero_image_key_desktop);
   set("brand.wechat_qr_image_key", brand.brand?.wechat_qr_image_key);
+  set("brand.pay_qr_wechat_image_key", brand.brand?.pay_qr_wechat_image_key);
+  set("brand.pay_qr_alipay_image_key", brand.brand?.pay_qr_alipay_image_key);
   set("brand.magic_title", brand.brand?.magic_title);
   set("brand.magic_text", brand.brand?.magic_text);
   set("brand.magic_title_en", brand.brand?.magic_title_en);

@@ -90,6 +90,19 @@ export interface ShopConfig {
   /** WeChat Official Account QR image key under /assets/*
    *  (brand.wechat_qr_image_key, M8); "" = no QR block on the homepage. */
   wechatQrImageKey: string;
+  /** Payment level (DESIGN.md §8): 1 = L1 pay in store, 2 = L2
+   *  merchant payment code + shop confirmation. From settings
+   *  `pay.level`; anything other than 2 means 1, so a fresh
+   *  deployment and every existing shop stay on L1 until the owner
+   *  flips it. */
+  payLevel: number;
+  /** Merchant payment-code image keys under /assets/* (L2):
+   *  brand.pay_qr_wechat_image_key (WeChat Pay merchant code) and
+   *  brand.pay_qr_alipay_image_key (Alipay merchant code); "" = not
+   *  set. The owner uploads the code image(s) and pastes the key(s)
+   *  in /admin settings; until set, the order page shows no QR. */
+  payQrWechatImageKey: string;
+  payQrAlipayImageKey: string;
   /** "萃取魔法" view title/text/image (brand.magic_* keys, M2.7); "" = unset. */
   magicTitle: string;
   magicText: string;
@@ -160,6 +173,9 @@ export const DEFAULT_CONFIG: ShopConfig = {
   heroImageKey: "",
   heroImageKeyDesktop: "",
   wechatQrImageKey: "",
+  payLevel: 1,
+  payQrWechatImageKey: "",
+  payQrAlipayImageKey: "",
   magicTitle: "",
   magicText: "",
   magicTitleEn: "",
@@ -286,6 +302,11 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     heroImageKey: pick("brand.hero_image_key") ?? "",
     heroImageKeyDesktop: pick("brand.hero_image_key_desktop") ?? "",
     wechatQrImageKey: pick("brand.wechat_qr_image_key") ?? "",
+    // L2 (DESIGN.md §8): only an explicit "2" enables merchant-code
+    // payment; any other value (including a missing key) means L1.
+    payLevel: pick("pay.level") === "2" ? 2 : 1,
+    payQrWechatImageKey: pick("brand.pay_qr_wechat_image_key") ?? "",
+    payQrAlipayImageKey: pick("brand.pay_qr_alipay_image_key") ?? "",
     magicTitle: pick("brand.magic_title") ?? "",
     magicText: pick("brand.magic_text") ?? "",
     magicTitleEn: pick("brand.magic_title_en") ?? "",

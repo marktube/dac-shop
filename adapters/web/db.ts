@@ -154,6 +154,19 @@ export interface OrderRow {
   token_expires_at: number | null;
 }
 
+/** One confirmed payment for the daily reconciliation (L2, DESIGN.md
+ *  §8): the order's pickup number and amount plus who confirmed it
+ *  and when (from the pay_confirmed order event — the audit trail). */
+export interface ConfirmedPayment {
+  pickup_no: string;
+  total_amount: number;
+  pay_level: number;
+  currency_unit: string;
+  minor_unit: number;
+  confirmed_by: string;
+  confirmed_at: number;
+}
+
 export interface ShopDb {
   getSetting(key: string): Promise<string | null>;
   /** Upserts one settings key (used by /admin for limits + the pause switch). */
@@ -204,6 +217,20 @@ export interface ShopDb {
     actor: string,
     nowMs: number,
   ): Promise<OrderRow | null>;
+  /** Marks a confirmed payment refunded (L2, DESIGN.md §8): pay_status
+   *  confirmed -> refunded only. Returns null when the order does not
+   *  exist; throws PayStatusError otherwise. Records a 'pay_refunded'
+   *  timeline event (actor = who refunded). */
+  refundPayment(
+    order_uuid: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null>;
+  /** Confirmed payments for one shop date (order_date), oldest first,
+   *  for the daily reconciliation on /admin/status (L2). An order that
+   *  was confirmed and later refunded is excluded (its money is no
+   *  longer received). Empty when nothing was confirmed that day. */
+  listConfirmedPayments(order_date: string): Promise<ConfirmedPayment[]>;
   /** Sets a product's sold-out flag. Returns false when not found. */
   setProductAvailable(product_id: string, available: number, nowMs: number): Promise<boolean>;
   /** Sets a product's listed flag (M8 FIX B: 下架 / 上架). Returns false
@@ -853,6 +880,60 @@ export class D1ShopDb implements ShopDb {
     const confirmed = await this.getOrderByUuid(order_uuid);
     if (!confirmed) throw new Error("confirmPayment: order vanished after update");
     return confirmed;
+  }
+
+  async refundPayment(
+    order_uuid: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = await this.getOrderByUuid(order_uuid);
+    if (!order) return null;
+    if (order.pay_status !== "confirmed") {
+      throw new PayStatusError(
+        `Order ${order_uuid} pay_status is ${order.pay_status}, not confirmed`,
+      );
+    }
+    const updated = await this.db
+      .prepare(
+        "UPDATE orders SET pay_status = 'refunded', updated_at = ? " +
+          "WHERE order_uuid = ? AND pay_status = 'confirmed'",
+      )
+      .bind(nowMs, order_uuid)
+      .run();
+    if ((updated.meta?.changes ?? 0) === 0) {
+      throw new DbConflictError(`Order ${order_uuid} changed concurrently`);
+    }
+    await this.db
+      .prepare(
+        "INSERT INTO order_events (order_uuid, event, actor, created_at) VALUES (?, 'pay_refunded', ?, ?)",
+      )
+      .bind(order_uuid, actor, nowMs)
+      .run();
+    const refunded = await this.getOrderByUuid(order_uuid);
+    if (!refunded) throw new Error("refundPayment: order vanished after update");
+    return refunded;
+  }
+
+  async listConfirmedPayments(order_date: string): Promise<ConfirmedPayment[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT o.pickup_no, o.total_amount, o.pay_level, o.currency_unit, o.minor_unit, " +
+          "e.actor AS confirmed_by, e.created_at AS confirmed_at " +
+          "FROM orders o JOIN order_events e ON e.order_uuid = o.order_uuid AND e.event = 'pay_confirmed' " +
+          "WHERE o.order_date = ? AND o.pay_status = 'confirmed' ORDER BY e.created_at ASC",
+      )
+      .bind(order_date)
+      .all<{
+        pickup_no: string;
+        total_amount: number;
+        pay_level: number;
+        currency_unit: string;
+        minor_unit: number;
+        confirmed_by: string;
+        confirmed_at: number;
+      }>();
+    return results;
   }
 
   async setProductAvailable(
@@ -1560,6 +1641,44 @@ export class MemoryShopDb implements ShopDb {
     this.orders.set(order_uuid, order);
     this.events.get(order_uuid)?.push({ event: "pay_confirmed", actor, created_at: nowMs });
     return structuredClone(order);
+  }
+
+  async refundPayment(
+    order_uuid: string,
+    actor: string,
+    nowMs: number,
+  ): Promise<OrderRow | null> {
+    const order = this.orders.get(order_uuid);
+    if (!order) return null;
+    if (order.pay_status !== "confirmed") {
+      throw new PayStatusError(
+        `Order ${order_uuid} pay_status is ${order.pay_status}, not confirmed`,
+      );
+    }
+    order.pay_status = "refunded";
+    order.updated_at = nowMs;
+    this.orders.set(order_uuid, order);
+    this.events.get(order_uuid)?.push({ event: "pay_refunded", actor, created_at: nowMs });
+    return structuredClone(order);
+  }
+
+  async listConfirmedPayments(order_date: string): Promise<ConfirmedPayment[]> {
+    const out: ConfirmedPayment[] = [];
+    for (const order of this.orders.values()) {
+      if (order.order_date !== order_date || order.pay_status !== "confirmed") continue;
+      const ev = (this.events.get(order.order_uuid) ?? []).find((e) => e.event === "pay_confirmed");
+      if (!ev) continue;
+      out.push({
+        pickup_no: order.pickup_no,
+        total_amount: order.total_amount,
+        pay_level: order.pay_level,
+        currency_unit: order.currency_unit,
+        minor_unit: order.minor_unit,
+        confirmed_by: ev.actor ?? "",
+        confirmed_at: ev.created_at,
+      });
+    }
+    return out.sort((a, b) => a.confirmed_at - b.confirmed_at);
   }
 
   async setProductAvailable(

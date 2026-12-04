@@ -163,8 +163,9 @@ test("m2.1.4: detail page disables ALL action buttons while one request runs", (
   assert.match(html, /data-pay>确认支付</);
   assert.match(html, /data-status="cancelled">取消订单</);
   // One click disables the whole row, not just the clicked button.
+  // L2 adds the refund button to the same disabled set.
   assert.match(html, /function setButtons\(dis\)/);
-  assert.match(html, /querySelectorAll\('\[data-pay\],\[data-status\]'\)/);
+  assert.match(html, /querySelectorAll\('\[data-pay\],\[data-status\],\[data-refund\]'\)/);
   assert.ok(!/t\.disabled=true/.test(html), "no single-button disable left");
   assert.ok(!/t\.disabled=false/.test(html), "no single-button re-enable left");
 });

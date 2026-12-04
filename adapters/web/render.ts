@@ -125,6 +125,7 @@ export const PAY_STATUS_LABELS: Readonly<Record<string, string>> = {
 /** Timeline labels for order_events that are not status moves. */
 export const ORDER_EVENT_LABELS: Readonly<Record<string, string>> = {
   pay_confirmed: "确认支付",
+  pay_refunded: "确认退款",
 };
 
 const CSS = [
@@ -173,6 +174,14 @@ const CSS = [
   ".pickup{font-size:44px;font-weight:800;text-align:center;letter-spacing:4px;margin:8px 0}",
   ".status{text-align:center;font-size:18px;font-weight:700}",
   ".status.cancelled{color:#b3261e}",
+  // L2 merchant-code payment block on the order lookup page: the code
+  // image keeps its natural ratio (width set, height auto); two codes
+  // sit side by side, one code stays centred.
+  ".pay-block{margin:12px 0}",
+  ".pay-qrs{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:10px 0}",
+  ".pay-qr{display:flex;flex-direction:column;align-items:center;gap:6px}",
+  ".pay-qr img{width:150px;height:auto;display:block;border:1px solid #eadfce;border-radius:8px}",
+  ".pay-qr span{font-size:13px;color:#666}",
   ".kv{font-size:14px;color:#555;margin:4px 0}",
   ".item{border-bottom:1px dashed #eee;padding:8px 0;font-size:15px}",
   ".item .opts{color:#888;font-size:13px}",
@@ -826,10 +835,49 @@ export function renderLookupPage(
     items +
     `<p class="total" style="font-weight:700">合计 ${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</p>` +
     (order.note ? `<p class="kv">整单备注：${esc(order.note)}</p>` : "") +
-    `<p class="kv">到店付（取餐时柜台结算）</p>` +
+    payBlockHtml(config, order) +
     `<p class="center"><a href="/order">再来一单</a></p>` +
     `</section></main>`;
   return pageShell(config, `取餐号 ${order.pickup_no}`, body, refresh);
+}
+
+/** Payment block on the order lookup page (L2, DESIGN.md §8).
+ *  L1 keeps the old "到店付" line. L2 shows the merchant code(s) the
+ *  shop has set, the amount and the pickup number, so the customer can
+ *  scan to pay; the shop confirms the payment in /admin. When no code
+ *  is set yet, an in-store scan note replaces the QR — never a broken
+ *  image. A confirmed / refunded order states that plainly instead. */
+function payBlockHtml(config: ShopConfig, order: OrderRow): string {
+  const amount = formatAmount(order.total_amount, order.currency_unit, order.minor_unit);
+  if (order.pay_level !== 2) {
+    return `<p class="kv">到店付（取餐时柜台结算）</p>`;
+  }
+  if (order.pay_status === "confirmed") {
+    return `<p class="kv">支付已确认（商户收款码）</p>`;
+  }
+  if (order.pay_status === "refunded") {
+    return `<p class="kv">已退款（商户收款码）</p>`;
+  }
+  const codes: { key: string; label: string }[] = [];
+  if (config.payQrWechatImageKey) codes.push({ key: config.payQrWechatImageKey, label: "微信" });
+  if (config.payQrAlipayImageKey) codes.push({ key: config.payQrAlipayImageKey, label: "支付宝" });
+  if (codes.length === 0) {
+    return (
+      `<p class="kv">请到店扫码付款：金额 ${esc(amount)}，取餐号 ${esc(order.pickup_no)}</p>` +
+      `<p class="kv muted">付款后请等待店家确认。</p>`
+    );
+  }
+  const imgs = codes
+    .map(
+      (c) =>
+        `<div class="pay-qr"><img src="/assets/${esc(c.key)}" alt="${esc(c.label)}商户收款码"><span>${esc(c.label)}扫码付款</span></div>`,
+    )
+    .join("");
+  return (
+    `<div class="pay-block"><p class="kv">扫码付款：金额 ${esc(amount)}，取餐号 ${esc(order.pickup_no)}</p>` +
+    `<div class="pay-qrs">${imgs}</div>` +
+    `<p class="kv muted">付款后请等待店家确认，确认后开始制作。</p></div>`
+  );
 }
 
 export function renderErrorPage(config: ShopConfig, status: number, message: string): string {

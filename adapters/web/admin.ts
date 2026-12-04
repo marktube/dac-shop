@@ -265,7 +265,7 @@ export async function handleAdminRequest(
     if (method === "GET" && path === "/admin/status") {
       if (!isOwner) return htmlResponse(renderErrorPage(config, 403, "店员账号没有状态页权限"), 403);
       const shopDate = shopDateString(nowMs, config.timezone);
-      const [ordersByStatus, products, outboxPending, outboxFailed, failedAnswers, latestWx, latestReport] =
+      const [ordersByStatus, products, outboxPending, outboxFailed, failedAnswers, latestWx, latestReport, payments] =
         await Promise.all([
           db.countOrdersByStatus(shopDate),
           db.countProducts(),
@@ -274,6 +274,7 @@ export async function handleAdminRequest(
           db.countFailedAnswers(),
           db.getLatestWxMessageAt(),
           db.getLatestReportRun(),
+          db.listConfirmedPayments(shopDate),
         ]);
       return htmlResponse(
         renderAdminStatus(ctx, {
@@ -286,6 +287,7 @@ export async function handleAdminRequest(
           failedAnswers,
           latestWxMessageAt: latestWx,
           latestReportRun: latestReport,
+          payments,
         }),
       );
     }
@@ -513,6 +515,30 @@ async function handleAdminApi(
           return errorJson("PAY_STATUS", `订单${label}，无法确认支付`, 409);
         }
         return errorJson("PAY_STATUS", "该订单已确认过支付（或不在未支付状态）", 409);
+      }
+      if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);
+      throw e;
+    }
+  }
+
+  // L2 (DESIGN.md §8): mark a confirmed payment refunded (owner +
+  // staff). pay_status confirmed -> refunded only; an unpaid order
+  // has nothing to refund. The actor is recorded in order_events
+  // (pay_refunded) for audit. The actual money moves in the merchant
+  // App — this only records the refund in the shop.
+  const refundMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/refund$/i.exec(path);
+  if (refundMatch) {
+    try {
+      const refunded = await db.refundPayment(
+        refundMatch[1] as string,
+        authed.session.role,
+        nowMs,
+      );
+      if (!refunded) return errorJson("ORDER_NOT_FOUND", "订单不存在", 404);
+      return jsonResponse(adminOrderJson(refunded));
+    } catch (e) {
+      if (e instanceof PayStatusError) {
+        return errorJson("PAY_STATUS", "只有已确认支付的订单可以退款", 409);
       }
       if (e instanceof DbConflictError) return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);
       throw e;
@@ -819,6 +845,15 @@ function parseSettingsBody(b: Record<string, unknown>): [string, string][] | str
       return "shop_paused 只能是 0 或 1";
     }
     out.push(["shop.paused", b.shop_paused]);
+  }
+  // L2 (DESIGN.md §8): payment level — "1" = pay in store, "2" =
+  // merchant payment code. Anything else is rejected; the setting
+  // defaults to L1 when absent.
+  if (b.pay_level !== undefined) {
+    if (b.pay_level !== "1" && b.pay_level !== "2") {
+      return "pay_level 只能是 1（到店付）或 2（商户收款码）";
+    }
+    out.push(["pay.level", b.pay_level]);
   }
   // Brand fields (M8): the settings page posts the settings keys
   // directly. Empty string clears the field (the shop then falls back

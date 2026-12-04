@@ -12,7 +12,7 @@ import { esc, ORDER_EVENT_LABELS, ORDER_STATUS_LABELS, PAY_STATUS_LABELS, pageSh
 import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
 import { BRAND_SETTINGS_FIELDS } from "./brand-settings.ts";
 import type { ShopConfig } from "./config.ts";
-import type { OrderEventRow, OrderRow, ProductRow } from "./db.ts";
+import type { ConfirmedPayment, OrderEventRow, OrderRow, ProductRow } from "./db.ts";
 
 export interface AdminPageContext {
   config: ShopConfig;
@@ -243,9 +243,17 @@ export function renderAdminOrderDetail(
   };
   const isCreated = order.order_status === "created";
   const paid = order.pay_status === "confirmed";
+  // L2 (DESIGN.md §8): the pay row names the level, not just the
+  // status — L1 is pay in store, L2 is the merchant payment code.
+  const payLevelLabel = order.pay_level === 2 ? "商户收款码（L2）" : "到店付（L1）";
   const buttons: string[] = [];
   if (isCreated && order.pay_status === "unpaid") {
     buttons.push(`<button class="btn" type="button" data-pay>确认支付</button>`);
+  }
+  // L2: refund a confirmed payment (the money moves in the merchant
+  // App; this only records the refund). Only from confirmed.
+  if (order.pay_status === "confirmed") {
+    buttons.push(`<button class="btn" type="button" data-refund>确认退款</button>`);
   }
   for (const s of nextStatuses) {
     const label = ACTION_LABELS[s] ?? ORDER_STATUS_LABELS[s] ?? s;
@@ -256,19 +264,34 @@ export function renderAdminOrderDetail(
     }
   }
   const buttonsHtml = buttons.join("");
-  const payHint = isCreated && !paid ? `<p class="muted">请先确认支付后再开始制作。</p>` : "";
+  // L2: the confirm-pay hint names the check — the merchant App's
+  // receipt record, never a screenshot.
+  const payHint =
+    isCreated && !paid
+      ? order.pay_level === 2
+        ? `<p class="muted">请先核对商户 App 到账记录再确认支付（不认截图），确认后再开始制作。</p>`
+        : `<p class="muted">请先确认支付后再开始制作。</p>`
+      : "";
   const js = [
     "(function(){",
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
     "var uuid=document.getElementById('order-uuid').textContent;",
     "var err=document.getElementById('admin-error');",
     "function post(url,body){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
-    "function setButtons(dis){var bs=document.querySelectorAll('[data-pay],[data-status]');for(var i=0;i<bs.length;i++){bs[i].disabled=dis;}}",
+    "function setButtons(dis){var bs=document.querySelectorAll('[data-pay],[data-status],[data-refund]');for(var i=0;i<bs.length;i++){bs[i].disabled=dis;}}",
     "document.addEventListener('click',function(ev){",
     "  var t=ev.target;",
     "  if(t.hasAttribute('data-pay')){",
     "    setButtons(true);",
     "    post('/api/admin/orders/'+uuid+'/pay',{})",
+    "      .then(function(out){if(out.status===200){window.location.reload();return;}err.textContent=(out.data&&out.data.message)||'操作失败，请重试。';setButtons(false);})",
+    "      .catch(function(){err.textContent='网络异常，请重试。';setButtons(false);});",
+    "    return;",
+    "  }",
+    "  if(t.hasAttribute('data-refund')){",
+    "    if(!confirm('确认退款吗？请先在商户 App 里完成退款操作。')){return;}",
+    "    setButtons(true);",
+    "    post('/api/admin/orders/'+uuid+'/refund',{})",
     "      .then(function(out){if(out.status===200){window.location.reload();return;}err.textContent=(out.data&&out.data.message)||'操作失败，请重试。';setButtons(false);})",
     "      .catch(function(){err.textContent='网络异常，请重试。';setButtons(false);});",
     "    return;",
@@ -295,7 +318,7 @@ export function renderAdminOrderDetail(
     (order.customer_name ? `<tr><td>称呼</td><td>${esc(order.customer_name)}</td></tr>` : "") +
     (order.contact ? `<tr><td>联系方式</td><td>${esc(order.contact)}</td></tr>` : "") +
     (order.note ? `<tr><td>整单备注</td><td>${esc(order.note)}</td></tr>` : "") +
-    `<tr><td>支付</td><td>${esc(PAY_STATUS_LABELS[order.pay_status] ?? order.pay_status)}（到店付，L1）</td></tr>` +
+    `<tr><td>支付</td><td>${esc(PAY_STATUS_LABELS[order.pay_status] ?? order.pay_status)}（${esc(payLevelLabel)}）</td></tr>` +
     `<tr><td>合计</td><td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td></tr>` +
     `</tbody></table>${items}</section>` +
     (buttonsHtml
@@ -440,6 +463,9 @@ export function renderAdminSettings(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`)
     .join("");
+  // L2 (DESIGN.md §8): payment level — only an explicit "2" means
+  // merchant-code payment; anything else (including unset) is L1.
+  const payLevel = settings["pay.level"] === "2" ? "2" : "1";
   const js = [
     "(function(){",
     "var csrf=document.querySelector('meta[name=csrf-token]').content;",
@@ -450,7 +476,8 @@ export function renderAdminSettings(
     "  var body={",
     "    max_open_orders:document.getElementById('max_open_orders').value.trim(),",
     "    max_orders_per_min:document.getElementById('max_orders_per_min').value.trim(),",
-    "    shop_paused:document.getElementById('shop_paused').checked?'1':'0'",
+    "    shop_paused:document.getElementById('shop_paused').checked?'1':'0',",
+    "    pay_level:document.getElementById('pay_level').value",
     "  };",
     "  fetch('/api/admin/settings',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)})",
     "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
@@ -489,6 +516,7 @@ export function renderAdminSettings(
     `<form class="admin" id="settings-form">` +
     `<label>同时未完成单上限（留空 = 不限） <input type="text" id="max_open_orders" value="${limits.max_open_orders ?? ""}" inputmode="numeric" placeholder="如 20"></label>` +
     `<label>每分钟下单上限（留空 = 不限） <input type="text" id="max_orders_per_min" value="${limits.max_orders_per_min ?? ""}" inputmode="numeric" placeholder="如 10"></label>` +
+    `<label>支付方式 <select id="pay_level"><option value="1"${payLevel === "1" ? " selected" : ""}>到店付（L1）</option><option value="2"${payLevel === "2" ? " selected" : ""}>商户收款码（L2）</option></select></label>` +
     `<label><input type="checkbox" id="shop_paused"${paused ? " checked" : ""}> 暂停接单（勾选后新单全部拒绝，顾客看到“暂停接单”）</label>` +
     `<div class="btn-row"><button class="btn" type="submit">保存接单控制</button></div>` +
     `<div class="error" id="settings-error" role="alert"></div><div class="ok" id="settings-ok"></div></form>` +
@@ -520,6 +548,8 @@ export interface StatusData {
   failedAnswers: number;
   latestWxMessageAt: number | null;
   latestReportRun: { shop_date: string; status: string; sent_at: number | null } | null;
+  /** Today's confirmed payments, oldest first (L2 reconciliation). */
+  payments: ConfirmedPayment[];
 }
 
 /** Observability page (§12.1): counts only — no tokens, no contact info,
@@ -538,6 +568,26 @@ export function renderAdminStatus(ctx: AdminPageContext, data: StatusData): stri
     data.latestReportRun === null
       ? "暂无（经营日报在 M7 接入后显示）"
       : `${esc(data.latestReportRun.shop_date)} · ${esc(data.latestReportRun.status)}`;
+  // L2 (DESIGN.md §8): daily reconciliation — today's confirmed
+  // payments, to check against the merchant App's receipt record.
+  // Refunded orders are excluded (their money is no longer received).
+  // All amounts share the shop currency, so the total adds plainly.
+  const paymentsTotal = data.payments.reduce((a, p) => a + p.total_amount, 0);
+  const paymentRows = data.payments
+    .map(
+      (p) =>
+        `<tr><td>${esc(p.pickup_no)}</td><td>${esc(formatAmount(p.total_amount, p.currency_unit, p.minor_unit))}</td>` +
+        `<td>${esc(p.pay_level === 2 ? "商户收款码" : "到店付")}</td><td>${esc(p.confirmed_by)}</td>` +
+        `<td>${esc(shopTime(p.confirmed_at, ctx.config.timezone))}</td></tr>`,
+    )
+    .join("");
+  const reconciliation =
+    `<h3>今日收款对账</h3>` +
+    `<p class="muted">与商户 App 里的到账记录逐笔核对；退款的不在其中。</p>` +
+    (data.payments.length > 0
+      ? `<table class="admin"><thead><tr><th>取餐号</th><th>金额</th><th>方式</th><th>确认人</th><th>确认时间</th></tr></thead><tbody>${paymentRows}` +
+        `<tr><td>合计</td><td>${esc(formatAmount(paymentsTotal, data.payments[0]?.currency_unit ?? "CNY", data.payments[0]?.minor_unit ?? 100))}</td><td colspan="3">${data.payments.length} 笔</td></tr></tbody></table>`
+      : `<p class="muted">今日暂无已确认收款。</p>`);
   const body =
     `<h2>状态</h2>` +
     `<section class="card"><table class="kv-table"><tbody>` +
@@ -551,6 +601,7 @@ export function renderAdminStatus(ctx: AdminPageContext, data: StatusData): stri
     `<tr><td>最近一次微信回调</td><td>${wxLine}</td></tr>` +
     `<tr><td>最近一次日报</td><td>${reportLine}</td></tr>` +
     `</tbody></table></section>` +
+    reconciliation +
     (statusRows
       ? `<h3>今日订单分状态</h3><table class="admin"><thead><tr><th>状态</th><th>数量</th></tr></thead><tbody>${statusRows}</tbody></table>`
       : `<p class="muted">今天还没有订单。</p>`);

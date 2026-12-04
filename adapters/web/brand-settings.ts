@@ -46,6 +46,18 @@ export const BRAND_SETTINGS_FIELDS: BrandSettingsField[] = [
     maxLength: 200,
     imageKey: true,
   },
+  {
+    key: "brand.pay_qr_wechat_image_key",
+    label: "微信商户收款码图片 key（L2）",
+    maxLength: 200,
+    imageKey: true,
+  },
+  {
+    key: "brand.pay_qr_alipay_image_key",
+    label: "支付宝商户收款码图片 key（L2）",
+    maxLength: 200,
+    imageKey: true,
+  },
   { key: "shop.address", label: "地址", maxLength: 200 },
   { key: "shop.opening_hours", label: "营业时间", maxLength: 200 },
   { key: "shop.contact", label: "联系方式", maxLength: 100 },

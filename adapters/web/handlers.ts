@@ -339,7 +339,7 @@ async function handleCreateOrder(
     currency_unit: config.currencyUnit,
     minor_unit: config.minorUnit,
     total_amount: priced.total_amount,
-    pay_level: 1, // L1: pay in store (DESIGN.md §8 — the only level implemented).
+    pay_level: config.payLevel, // L1 (1) or L2 (2) per settings pay.level (DESIGN.md §8).
     note: req.note ?? null,
     items,
     created_at: nowMs,
