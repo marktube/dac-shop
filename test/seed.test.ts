@@ -118,7 +118,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["brand.name"], "第一深情咖啡厅");
   assert.equal(settings["price.unit"], "CNY");
   assert.equal(settings["price.minor_unit"], "100");
-  assert.equal(settings["fulfillment.modes"], '["pickup","deliver_to_desk"]');
+  assert.equal(settings["fulfillment.modes"], '["pickup"]');
   assert.equal(settings["shop.timezone"], "Asia/Shanghai");
   // M2.2: opening hours + contact are set now (hours 9:00-17:00; the
   // contact channel is the Official Account, never a personal number).

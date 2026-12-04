@@ -781,7 +781,12 @@ export function renderOrderPage(
       : sections) +
     `<section class="card"><h3>${esc(t.checkoutTitle)}</h3><form class="checkout" id="checkout-form">` +
     `<div class="radio-row">${modeRadios}</div>` +
-    `<div id="desk-field" style="display:none"><label for="desk_no">${esc(t.deskLabel)}</label><input type="text" id="desk_no" maxlength="100" placeholder="${esc(t.deskPlaceholder)}"></div>` +
+    // Desk number only exists for deliver_to_desk; when that mode is
+    // disabled the field — and its desk-delivery placeholder — must not
+    // render at all.
+    (config.fulfillmentModes.includes("deliver_to_desk")
+      ? `<div id="desk-field" style="display:none"><label for="desk_no">${esc(t.deskLabel)}</label><input type="text" id="desk_no" maxlength="100" placeholder="${esc(t.deskPlaceholder)}"></div>`
+      : "") +
     `<label for="customer_name">${esc(t.nameLabel)} <span class="req">*</span></label><input type="text" id="customer_name" maxlength="20" placeholder="${esc(t.namePlaceholder)}" required>` +
     `<label for="contact">${esc(t.contactLabel)} <span class="req">*</span></label><input type="tel" id="contact" maxlength="11" inputmode="numeric" pattern="1[3-9][0-9]{9}" placeholder="${esc(t.contactPlaceholder)}" required>` +
     `<label for="requested_text">${esc(t.timeLabel)} <span class="req">*</span></label><input type="time" id="requested_text" required>` +

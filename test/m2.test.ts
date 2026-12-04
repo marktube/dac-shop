@@ -251,7 +251,7 @@ test("m2: pricing rejects unknown / sold-out / stale / invalid carts", async () 
   }
 });
 
-test("m2: desk delivery stores desk number + free-text time, lookup shows time not contact", async () => {
+test("m2: pickup order stores free-text time, lookup shows time not contact", async () => {
   const db = seedDb();
   const out = await call(
     db,
@@ -259,8 +259,7 @@ test("m2: desk delivery stores desk number + free-text time, lookup shows time n
       ...ORDER_BODY,
       customer_name: "阿超",
       contact: "13800000000",
-      fulfillment_mode: "deliver_to_desk",
-      fulfillment_fields: { desk_no: "1608" },
+      fulfillment_mode: "pickup",
       requested_text: "15:30",
       note: "少放点冰",
     }),
@@ -269,7 +268,7 @@ test("m2: desk delivery stores desk number + free-text time, lookup shows time n
   const token = String(out.json?.lookup_token);
   const stored = await db.getOrderByUuid(ORDER_BODY.order_uuid);
   assert.equal(stored?.requested_text, "15:30");
-  assert.equal(JSON.parse(stored?.fulfillment_fields ?? "{}").desk_no, "1608");
+  assert.equal(stored?.fulfillment_mode, "pickup");
 
   const page = await call(db, req("GET", `/o/${token}`));
   assert.equal(page.status, 200);
@@ -298,60 +297,27 @@ test("m2: lookup rejects unknown and expired tokens", async () => {
   assert.equal(stillOk.status, 200);
 });
 
-test("m2: cancel works with the token from created/preparing/ready, not after", async () => {
+test("m2: customer cancel endpoint is gone (410) — cancel is owner/staff only", async () => {
   const db = seedDb();
   const out = await call(db, req("POST", "/api/orders", ORDER_BODY));
   const token = String(out.json?.lookup_token);
   const uuid = ORDER_BODY.order_uuid;
 
-  const wrongToken = await call(
-    db,
-    req("POST", `/api/orders/${uuid}/cancel`, { lookup_token: "AAAAAAAAAAAAAAAAAAAAAA" }),
-  );
-  assert.equal(wrongToken.status, 403);
+  // Valid token, wrong token, missing order: all 410 — the endpoint
+  // was deliberately removed 2026-12-04, not mistyped (so not 404).
+  for (const [label, u, t] of [
+    ["valid token", uuid, token],
+    ["wrong token", uuid, "AAAAAAAAAAAAAAAAAAAAAA"],
+    ["missing order", "123e4567-e89b-12d3-a456-426614174099", token],
+  ] as const) {
+    const res = await call(db, req("POST", `/api/orders/${u}/cancel`, { lookup_token: t }));
+    assert.equal(res.status, 410, label);
+    assert.equal(res.json?.error, "CUSTOMER_CANCEL_DISABLED");
+  }
 
-  const cancelled = await call(db, req("POST", `/api/orders/${uuid}/cancel`, { lookup_token: token }));
-  assert.equal(cancelled.status, 200);
-  assert.equal(cancelled.json?.order_status, "cancelled");
-
-  // Cancelling an already-cancelled order is a no-op success (the state
-  // machine treats same-state as OK, so a client retry after a timeout
-  // does not error).
-  const again = await call(db, req("POST", `/api/orders/${uuid}/cancel`, { lookup_token: token }));
-  assert.equal(again.status, 200);
-  assert.equal(again.json?.order_status, "cancelled");
-
-  // A ready order can still be cancelled (state machine: ready -> cancelled).
-  const out2 = await call(
-    db,
-    req("POST", "/api/orders", { ...ORDER_BODY, order_uuid: "123e4567-e89b-12d3-a456-426614174002" }),
-  );
-  const token2 = String(out2.json?.lookup_token);
-  db.setOrderStatus("123e4567-e89b-12d3-a456-426614174002", "ready");
-  const cancelReady = await call(
-    db,
-    req("POST", "/api/orders/123e4567-e89b-12d3-a456-426614174002/cancel", { lookup_token: token2 }),
-  );
-  assert.equal(cancelReady.status, 200);
-
-  // A completed order cannot be cancelled.
-  const out3 = await call(
-    db,
-    req("POST", "/api/orders", { ...ORDER_BODY, order_uuid: "123e4567-e89b-12d3-a456-426614174003" }),
-  );
-  const token3 = String(out3.json?.lookup_token);
-  db.setOrderStatus("123e4567-e89b-12d3-a456-426614174003", "completed");
-  const cancelDone = await call(
-    db,
-    req("POST", "/api/orders/123e4567-e89b-12d3-a456-426614174003/cancel", { lookup_token: token3 }),
-  );
-  assert.equal(cancelDone.status, 409);
-
-  const missing = await call(
-    db,
-    req("POST", "/api/orders/123e4567-e89b-12d3-a456-426614174099/cancel", { lookup_token: token }),
-  );
-  assert.equal(missing.status, 404);
+  // The order is untouched by the refused cancel.
+  const stored = await db.getOrderByUuid(uuid);
+  assert.equal(stored?.order_status, "created");
 });
 
 test("m2: peak limits block when set, pass when unset", async () => {

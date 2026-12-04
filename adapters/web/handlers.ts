@@ -2,9 +2,12 @@
 // Pure request/response logic over the ShopDb interface — no direct D1
 // calls here, so the same handlers run in the Worker (D1ShopDb) and in
 // tests (MemoryShopDb). Routes mounted here: GET /, /order, /api/menu,
-// POST /api/orders, GET /o/:token, POST /api/orders/:uuid/cancel,
-// GET /assets/*, GET /__health. Everything else is 404: /admin, /wechat,
-// /a/, /b/, /history land in M3/M4/M6/M8.
+// POST /api/orders, GET /o/:token, GET /assets/*, GET /__health.
+// The public customer cancel (POST /api/orders/:uuid/cancel) was removed
+// 2026-12-04: customers cancel only via the shop (owner/staff in /admin).
+// The route below answers 410 Gone so a client can tell it was
+// deliberately removed, not mistyped. Everything else is 404: /admin,
+// /wechat, /a/, /b/, /history land in M3/M4/M6/M8.
 
 import {
   priceOrder,
@@ -381,49 +384,6 @@ async function handleLookup(
   return htmlResponse(renderLookupPage(config, order, { autoRefresh }));
 }
 
-async function handleCancel(
-  request: Request,
-  db: ShopDb,
-  orderUuid: string,
-  nowMs: number,
-): Promise<Response> {
-  let body: unknown;
-  try {
-    body = await readJsonBody(request);
-  } catch (e) {
-    if (e instanceof OrderRequestError) return errorJson("INVALID_REQUEST", e.message, 400);
-    throw e;
-  }
-  const token = (body as Record<string, unknown> | null)?.lookup_token;
-  if (typeof token !== "string" || token.length === 0) {
-    return errorJson("INVALID_REQUEST", "lookup_token is required", 400);
-  }
-  const order = await db.getOrderByUuid(orderUuid);
-  if (!order) return errorJson("ORDER_NOT_FOUND", "订单不存在", 404);
-  const tokenOrder = await db.getOrderByTokenHash(hashToken(token));
-  if (
-    !tokenOrder ||
-    tokenOrder.order_uuid !== orderUuid ||
-    tokenOrder.token_expires_at === null ||
-    tokenOrder.token_expires_at <= nowMs
-  ) {
-    return errorJson("INVALID_TOKEN", "查单凭证无效或已过期", 403);
-  }
-  try {
-    const cancelled = await db.cancelOrder(orderUuid, "customer", nowMs);
-    if (!cancelled) return errorJson("ORDER_NOT_FOUND", "订单不存在", 404);
-    return jsonResponse(orderPublicJson(cancelled));
-  } catch (e) {
-    if (e instanceof OrderTransitionError) {
-      return errorJson("ORDER_NOT_CANCELLABLE", e.message, 409);
-    }
-    if (e instanceof DbConflictError) {
-      return errorJson("ORDER_CONFLICT", "订单状态已变化，请刷新后重试", 409);
-    }
-    throw e;
-  }
-}
-
 function menuJson(config: ShopConfig, rows: readonly ProductRow[]): Response {
   const products = displayProducts(rows);
   return jsonResponse({
@@ -503,9 +463,14 @@ export async function handleWebRequest(
       const config = await loadShopConfig(db);
       return handleLookup(request, db, config, lookupMatch[1] as string, nowMs);
     }
+    // Customer cancel was removed 2026-12-04 (staff-mode change): a
+    // customer can no longer cancel their own order. The endpoint
+    // answers 410 Gone (deliberately removed) instead of 404, and the
+    // request body is never read. Cancellation is owner/staff only,
+    // via POST /api/admin/orders/:uuid/status with to_status=cancelled.
     const cancelMatch = /^\/api\/orders\/([0-9a-f-]+)\/cancel$/i.exec(path);
     if (method === "POST" && cancelMatch) {
-      return handleCancel(request, db, cancelMatch[1] as string, nowMs);
+      return errorJson("CUSTOMER_CANCEL_DISABLED", "顾客取消已关闭，请联系店家取消订单", 410);
     }
   } catch (e) {
     if (e instanceof PricingError) return errorJson(e.code, e.message, 400);

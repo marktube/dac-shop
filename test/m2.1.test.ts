@@ -368,13 +368,14 @@ test("m2.1: payment-first gate — created cannot start making until paid", asyn
   assert.equal(blocked.json?.error, "PAYMENT_REQUIRED");
   assert.match(String(blocked.json?.message ?? ""), /请先确认支付/);
   // Cancel does NOT need payment: a second, still-unpaid order cancels fine.
+  // (Customer cancel is gone 2026-12-04 — cancel is owner/staff only,
+  // via the admin status move to cancelled.)
   const UUID2 = "123e4567-e89b-12d3-a456-426614174001";
   const second = await placeOrder(db, UUID2);
   assert.equal(second.status, 201, second.text);
-  const token2 = String(second.json?.lookup_token);
-  const cancelled = await callWeb(
+  const cancelled = await callAdmin(
     db,
-    req("POST", `/api/orders/${UUID2}/cancel`, { lookup_token: token2 }),
+    req("POST", `/api/admin/orders/${UUID2}/status`, { to_status: "cancelled" }, headers),
   );
   assert.equal(cancelled.status, 200, cancelled.text);
   assert.equal(cancelled.json?.order_status, "cancelled");

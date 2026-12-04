@@ -251,8 +251,10 @@ export function renderAdminOrderDetail(
     buttons.push(`<button class="btn" type="button" data-pay>确认支付</button>`);
   }
   // L2: refund a confirmed payment (the money moves in the merchant
-  // App; this only records the refund). Only from confirmed.
-  if (order.pay_status === "confirmed") {
+  // App; this only records the refund). Only from confirmed, and
+  // owner-only (2026-12-04 staff-mode change) — staff never see the
+  // button, since the API would 403 them.
+  if (order.pay_status === "confirmed" && ctx.role === "owner") {
     buttons.push(`<button class="btn" type="button" data-refund>确认退款</button>`);
   }
   for (const s of nextStatuses) {

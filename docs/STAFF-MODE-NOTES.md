@@ -1,0 +1,92 @@
+# Staff mode + customer-cancel removal + desk-delivery removal (2026-12-04)
+
+Three changes on branch `staff-mode-no-desk`, all in one deploy. No D1
+migration (no schema change). Tests: 194 pass, typecheck 0 errors, leak
+check OK.
+
+## 1. Customer cancel removed
+
+- The public `POST /api/orders/:uuid/cancel` endpoint is gone. It now
+  answers **410 Gone** (`CUSTOMER_CANCEL_DISABLED`, "顾客取消已关闭，请联
+  系店家取消订单") for any order, token, or body — a client can tell it
+  was deliberately removed, not mistyped.
+- The DB `cancelOrder` is untouched (admin cancel uses it). Cancellation
+  is owner/staff only, via `POST /api/admin/orders/:uuid/status` with
+  `to_status: "cancelled"` (same state-machine guard: created / preparing
+  / ready only, never delivered / completed).
+- The customer lookup page (`/o/:token`) never had a cancel button, so no
+  UI change was needed there.
+
+## 2. Staff mode — audited and enforced
+
+Staff (one-time-code join, unchanged) may ONLY do order operations:
+
+| Allowed | Route |
+|---|---|
+| View orders list / detail | `GET /admin`, `GET /admin/orders/:uuid`, `GET /api/admin/orders`, `GET /api/admin/orders/:uuid` |
+| Confirm payment | `POST /api/admin/orders/:uuid/pay` |
+| Cancel an order | `POST /api/admin/orders/:uuid/status` with `to_status: "cancelled"` |
+| Move order status | `POST /api/admin/orders/:uuid/status` (preparing / ready / completed / delivered) |
+
+Staff may NOT (403 `FORBIDDEN`):
+
+- Edit menu/products (`POST /api/admin/products*`, `/available`,
+  `/listed`, image upload), change any settings (`POST
+  /api/admin/settings` — incl. pay.level, limits, paused, brand), manage
+  staff codes (`POST /api/admin/staff-codes`), view `/admin/status`
+  (incl. the 今日收款对账 reconciliation section) or the alerts
+  endpoints, or refund a payment.
+- **Refund is now owner-only** (was owner+staff). A refund is a payment
+  operation, not an order-status operation. The refund button on the
+  order-detail page is hidden from staff (the API 403s them anyway).
+- Audit result: refund was the only gap. Menu, settings, staff-codes,
+  status page, alerts, and image upload were already owner-only; the
+  order list/detail, pay, and status-move routes were already correctly
+  open to staff.
+
+## 3. Desk delivery disabled
+
+- `examples/dac/brand.json`: `fulfillment.modes` is now `["pickup"]`
+  (was `["pickup","deliver_to_desk"]`); `shop.pickup_note` is now
+  "到店自取" and `shop.pickup_note_en` "Pickup in store" (the
+  送餐到工位 mention is gone). The `intro` / `intro_en` copy was
+  updated the same way.
+- `scripts/seed.sql` was regenerated from brand.json, so a future seed
+  re-apply carries `["pickup"]` and does not re-enable desk delivery.
+- The /order form renders from config: it now shows the pickup radio
+  only. The desk-number field is only rendered when `deliver_to_desk`
+  is an enabled mode (its "送餐到工位" placeholder is gone with it).
+  Server validation already rejected modes outside config, so a
+  `deliver_to_desk` order now gets 400 `INVALID_FULFILLMENT_MODE`.
+- Existing `deliver_to_desk` orders (if any) are untouched: no data
+  migration, no breaking rows. They stay viewable on the lookup page
+  and in /admin, and can still be paid and run to completed (verified
+  by a test that inserts one directly at the DB layer).
+
+## Owner steps after deploy
+
+Items 1–2 need nothing in D1. Item 3 does: **the deploy alone does not
+change the live setting** — live D1 still has
+`fulfillment.modes = ["pickup","deliver_to_desk"]` until it is set.
+Apply this D1 upsert (functional — without it the shop still offers
+desk delivery):
+
+```sql
+INSERT INTO settings (key, value, version) VALUES ('fulfillment.modes', '["pickup"]', 1)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+```
+
+Copy clean-up (cosmetic — the same D1 upsert shape; `brand.intro` /
+`brand.intro_en` can also be edited in /admin settings under 首页介绍）:
+
+```sql
+INSERT INTO settings (key, value, version) VALUES ('shop.pickup_note', '到店自取', 1)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+INSERT INTO settings (key, value, version) VALUES ('shop.pickup_note_en', 'Pickup in store', 1)
+ON CONFLICT(key) DO UPDATE SET value = excluded.value;
+```
+
+(`shop.pickup_note` is not an /admin-editable field, so it needs the D1
+upsert. The seed already carries the new values, so a future full seed
+re-apply would set them too — but do not re-apply a full seed just for
+this.)

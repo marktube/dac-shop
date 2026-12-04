@@ -120,11 +120,10 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
         { product_id: "geisha-sparkling-americano", qty: 2, options: ["standard-ice", "no-sugar"] },
         { product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"], note: "多放点奶" },
       ],
-      fulfillment_mode: "deliver_to_desk",
+      fulfillment_mode: "pickup",
       source: "wechat_link",
       customer_name: "阿超",
       contact: "13800000000",
-      fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
       turnstileToken: "test-token",
     }),
@@ -144,11 +143,10 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
         { product_id: "geisha-sparkling-americano", qty: 2, options: ["standard-ice", "no-sugar"] },
         { product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"], note: "多放点奶" },
       ],
-      fulfillment_mode: "deliver_to_desk",
+      fulfillment_mode: "pickup",
       source: "wechat_link",
       customer_name: "阿超",
       contact: "13800000000",
-      fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
       turnstileToken: "test-token",
     }),
@@ -164,15 +162,15 @@ test("d1: full order flow against real SQL (menu -> order -> lookup -> cancel)",
   assert.match(page.text, /多放点奶/);
   assert.ok(!page.text.includes("13800000000"));
 
-  // Cancel with the token, then verify it sticks.
+  // Customer cancel is gone (410, 2026-12-04): the order stays created.
   const cancelled = await call(
     db,
     req("POST", "/api/orders/123e4567-e89b-12d3-a456-426614174000/cancel", { lookup_token: token }),
   );
-  assert.equal(cancelled.status, 200);
-  assert.equal(cancelled.json?.order_status, "cancelled");
+  assert.equal(cancelled.status, 410);
+  assert.equal(cancelled.json?.error, "CUSTOMER_CANCEL_DISABLED");
   const after = await call(db, req("GET", `/o/${token}`));
-  assert.match(after.text, /已取消/);
+  assert.ok(!after.text.includes("已取消"));
 
   // A second order the same day gets pickup number 002 (counter survived).
   const second = await call(

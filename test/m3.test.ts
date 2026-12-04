@@ -158,11 +158,10 @@ async function placeOrder(
     req("POST", "/api/orders", {
       order_uuid: uuid,
       lines: [{ product_id: productId, qty: 1, options: ["standard-ice", "no-sugar"] }],
-      fulfillment_mode: "deliver_to_desk",
+      fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "阿超",
       contact: "13800000000",
-      fulfillment_fields: { desk_no: "1608" },
       requested_text: "15:30",
       // M2.10: Turnstile token (the stub verifier in callWeb() accepts it).
       turnstileToken: "test-token",
@@ -549,7 +548,7 @@ test("m3: admin orders API — polling filter and detail JSON", async () => {
   );
   assert.equal(page.status, 200);
   assert.match(page.text, /13800000000/);
-  assert.match(page.text, /1608/);
+  assert.match(page.text, /到店自取/);
   assert.match(page.text, /已下单/);
 });
 
@@ -593,12 +592,11 @@ test("m3: outbox delivery via real SQL — sent, failed, and no-webhook cases", 
       body: JSON.stringify({
         order_uuid: UUID1,
         lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"] }],
-        fulfillment_mode: "deliver_to_desk",
+        fulfillment_mode: "pickup",
         source: "direct",
         customer_name: "阿超",
         contact: "13800000000",
-        fulfillment_fields: { desk_no: "1608" },
-        requested_text: "15:30",
+          requested_text: "15:30",
         // M2.10: Turnstile token (the stub verifier below accepts it).
         turnstileToken: "test-token",
       }),
@@ -619,7 +617,7 @@ test("m3: outbox delivery via real SQL — sent, failed, and no-webhook cases", 
   const text = orderAlertText(order);
   assert.match(text, /001/);
   assert.match(text, /中烘瑰夏 Dirty/);
-  assert.match(text, /1608/);
+  assert.match(text, /到店自取/);
   assert.ok(!text.includes("13800000000")); // No phone numbers in group alerts.
 
   // No webhook configured: nothing attempted, rows stay pending.

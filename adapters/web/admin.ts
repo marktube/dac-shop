@@ -521,13 +521,16 @@ async function handleAdminApi(
     }
   }
 
-  // L2 (DESIGN.md §8): mark a confirmed payment refunded (owner +
-  // staff). pay_status confirmed -> refunded only; an unpaid order
-  // has nothing to refund. The actor is recorded in order_events
-  // (pay_refunded) for audit. The actual money moves in the merchant
-  // App — this only records the refund in the shop.
+  // L2 (DESIGN.md §8): mark a confirmed payment refunded — OWNER ONLY
+  // (2026-12-04 staff-mode change: a refund is a payment operation, not
+  // an order-status operation, so staff may not do it). pay_status
+  // confirmed -> refunded only; an unpaid order has nothing to refund.
+  // The actor is recorded in order_events (pay_refunded) for audit.
+  // The actual money moves in the merchant App — this only records
+  // the refund in the shop.
   const refundMatch = /^\/api\/admin\/orders\/([0-9a-f-]+)\/refund$/i.exec(path);
   if (refundMatch) {
+    if (!isOwner) return errorJson("FORBIDDEN", "店员账号没有退款权限", 403);
     try {
       const refunded = await db.refundPayment(
         refundMatch[1] as string,
