@@ -448,17 +448,18 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
   assert.equal(code.length, 8);
   // The code hash is stored, never the code itself.
   assert.equal(await db.consumeBindCode(hashToken("WRONGCODE"), NOW), null);
-  const joined = await callAdmin(db, formReq("/admin/staff/join", { code }));
+  const joined = await callAdmin(db, formReq("/staff/join", { code }));
   assert.equal(joined.status, 302, joined.text);
+  assert.equal(joined.headers.get("location"), "/staff");
   const staffToken = sessionTokenFrom(joined);
   const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
   const staffSession = await db.getSessionByHash(hashSessionToken(staffToken));
   assert.equal(staffSession?.role, "staff");
   // Reusing the same code fails (single-use, atomic).
-  const reuse = await callAdmin(db, formReq("/admin/staff/join", { code }));
+  const reuse = await callAdmin(db, formReq("/staff/join", { code }));
   assert.equal(reuse.status, 403);
   // Staff can see orders, confirm payment, and move them…
-  const list = await callAdmin(db, new Request("https://shop.test/admin", { headers: { cookie: staffCookie } }));
+  const list = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }));
   assert.equal(list.status, 200);
   assert.match(list.text, /001/);
   const staffCsrf = deriveCsrfToken(staffToken);
@@ -473,10 +474,12 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
     req("POST", `/api/admin/orders/${UUID1}/status`, { to_status: "preparing" }, { cookie: staffCookie, "x-csrf-token": staffCsrf }),
   );
   assert.equal(moved.status, 200);
-  // …but not menu, settings, status page, or issuing codes.
+  // …but not menu, settings, status page, or issuing codes: the HTML
+  // pages redirect staff to /staff, the APIs stay 403.
   for (const path of ["/admin/menu", "/admin/settings", "/admin/status"]) {
     const res = await callAdmin(db, new Request(`https://shop.test${path}`, { headers: { cookie: staffCookie } }));
-    assert.equal(res.status, 403, path);
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.get("location"), "/staff", path);
   }
   const noIssue = await callAdmin(
     db,

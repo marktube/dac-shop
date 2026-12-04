@@ -140,3 +140,31 @@ its own request shape. Re-verified end to end after the fix: issue code
 → 200 (8 digits); join → 302; staff `/admin` → 200; staff
 `/admin/settings` → 403. Test sessions deleted. Regression test asserts
 the rendered script contains `body:JSON.stringify({})`. Tests: 195 pass.
+
+## Staff area moves to /staff (branch staff-path, 2026-12-04, not yet live)
+
+The owner asked staff login to live outside /admin. New layout:
+
+- **Join**: `GET/POST /staff/join` (form posts to `/staff/join`, success
+  redirects to `/staff`). `GET/POST /admin/staff/join` 302-redirects to
+  `/staff/join` so the old URL does not break.
+- **Working area**: `/staff` (orders list) and `/staff/orders/:uuid`
+  (detail) — same orders UI, but every link (nav, order rows, filter
+  form, pagination, logout) points under `/staff`, never `/admin`. The
+  detail action buttons still call `/api/admin/*` (API path unchanged,
+  role-checked).
+- **/admin is owner-only for pages**: a staff session hitting any /admin
+  HTML page (orders, detail, menu, settings, status) is 302-redirected
+  to `/staff`, not shown a 403 page. Owner sessions are unaffected;
+  unauthenticated visitors still go to `/admin/login`. Unauthenticated
+  visitors to `/staff*` go to `/staff/join`.
+- **Logout**: `/staff/logout` revokes the session and redirects to
+  `/staff/join`; `/admin/logout` stays for the owner (`/admin/login`).
+- **Rendering**: `AdminPageContext.basePath` ("/admin" default, "/staff"
+  in the staff area) drives all page links via `areaBase()`; the orders
+  list/detail rendering is shared, not duplicated. Role checks are
+  unchanged (staff 403 on menu/settings/status APIs and staff-codes).
+- **Copy**: the orders-page "店员加入码" hint now names `/staff/join`.
+
+Tests: 199 pass (3 new staff-path tests: join page + old-path redirect,
+full join flow + staff logout, owner keeps /admin + login routing).

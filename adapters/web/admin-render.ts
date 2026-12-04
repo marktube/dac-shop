@@ -20,6 +20,18 @@ export interface AdminPageContext {
   csrfToken: string;
   version: string;
   webhookConfigured: boolean;
+  /**
+   * Area the page is served under: "/admin" (owner area) or "/staff"
+   * (staff area). All page links (nav, order rows, pagination, logout)
+   * are built off this so staff pages never point at /admin. Defaults
+   * to "/admin" when absent.
+   */
+  basePath?: string;
+}
+
+/** The area a page belongs to — "/admin" unless the context says "/staff". */
+function areaBase(ctx: AdminPageContext): string {
+  return ctx.basePath ?? "/admin";
 }
 
 const ADMIN_CSS = [
@@ -52,17 +64,24 @@ const ADMIN_CSS = [
 ].join("\n");
 
 function navHtml(ctx: AdminPageContext, active: string): string {
+  const base = areaBase(ctx);
+  // The staff area (/staff) shows only the orders link — menu, settings
+  // and status live in the owner area and staff are redirected there
+  // anyway. Links are built off the area base so a staff page never
+  // points at /admin (and vice versa).
   const links =
-    ctx.role === "owner"
-      ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
-        `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
-        `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
-        `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
-      : `<a href="/admin" style="font-weight:700">订单</a>`;
+    base === "/staff"
+      ? `<a href="/staff"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>`
+      : ctx.role === "owner"
+        ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
+          `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
+          `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
+          `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
+        : `<a href="/admin" style="font-weight:700">订单</a>`;
   return (
     `<nav class="admin-nav">${links}<span class="spacer"></span>` +
     `<span class="muted">店长管理 · ${ctx.role === "owner" ? "店主" : "店员"}</span>` +
-    `<a href="/admin/logout">退出</a></nav>`
+    `<a href="${base}/logout">退出</a></nav>`
   );
 }
 
@@ -94,7 +113,7 @@ function shopTime(ms: number, timeZone: string): string {
   return new Date(ms).toLocaleString("zh-CN", { timeZone });
 }
 
-function orderRowHtml(order: OrderRow, timeZone: string): string {
+function orderRowHtml(order: OrderRow, timeZone: string, basePath: string): string {
   const unack = order.order_status === "created";
   const label = ORDER_STATUS_LABELS[order.order_status] ?? order.order_status;
   const created = shopTime(order.created_at, timeZone);
@@ -107,7 +126,7 @@ function orderRowHtml(order: OrderRow, timeZone: string): string {
         : "";
   return (
     `<tr class="${unack ? "unack" : ""}" data-updated="${order.updated_at}">` +
-    `<td><a href="/admin/orders/${esc(order.order_uuid)}">${esc(order.pickup_no)}</a>${tag}</td>` +
+    `<td><a href="${basePath}/orders/${esc(order.order_uuid)}">${esc(order.pickup_no)}</a>${tag}</td>` +
     `<td>${esc(label)}</td>` +
     `<td>${esc(FULFILLMENT_MODE_LABELS[order.fulfillment_mode] ?? order.fulfillment_mode)}</td>` +
     `<td>${esc(formatAmount(order.total_amount, order.currency_unit, order.minor_unit))}</td>` +
@@ -153,7 +172,7 @@ function pollScriptHtml(): string {
   return `<script>${js}</script>`;
 }
 
-/** Orders list (default view of /admin). */
+/** Orders list (default view of /admin and /staff — same UI, links off the area base). */
 export function renderAdminOrders(
   ctx: AdminPageContext,
   orders: OrderRow[],
@@ -161,13 +180,14 @@ export function renderAdminOrders(
   filter: { status: string; order_date: string; q: string; page: number },
   maxUpdatedAt: number,
 ): string {
+  const base = areaBase(ctx);
   const statusOptions = ["", "created", "preparing", "ready", "completed", "delivered", "cancelled"]
     .map(
       (s) =>
         `<option value="${s}"${s === filter.status ? " selected" : ""}>${s === "" ? "全部状态" : esc(ORDER_STATUS_LABELS[s] ?? s)}</option>`,
     )
     .join("");
-  const rows = orders.map((o) => orderRowHtml(o, ctx.config.timezone)).join("");
+  const rows = orders.map((o) => orderRowHtml(o, ctx.config.timezone, base)).join("");
   const body =
     `<h2>订单</h2>` +
     (ctx.config.paused
@@ -175,7 +195,7 @@ export function renderAdminOrders(
       : "") +
     `<div id="new-order-banner" role="alert"></div>` +
     `<span id="poll-since" style="display:none">${maxUpdatedAt}</span>` +
-    `<form class="admin" method="get" action="/admin"><div class="btn-row">` +
+    `<form class="admin" method="get" action="${base}"><div class="btn-row">` +
     `<input type="date" name="date" value="${esc(filter.order_date)}">` +
     `<select name="status">${statusOptions}</select>` +
     `<input type="text" name="q" value="${esc(filter.q)}" placeholder="取餐号，如 007" maxlength="10">` +
@@ -185,14 +205,14 @@ export function renderAdminOrders(
       ? `<p class="muted">没有符合条件的订单。</p>`
       : `<table class="admin"><thead><tr><th>取餐号</th><th>状态</th><th>方式</th><th>合计</th><th>称呼</th><th>下单时间</th></tr></thead><tbody>${rows}</tbody></table>`) +
     (total > orders.length
-      ? `<div class="btn-row"><a class="btn ghost" href="/admin?date=${esc(filter.order_date)}&status=${esc(filter.status)}&q=${esc(filter.q)}&page=${filter.page + 1}">下一页</a></div>`
+      ? `<div class="btn-row"><a class="btn ghost" href="${base}?date=${esc(filter.order_date)}&status=${esc(filter.status)}&q=${esc(filter.q)}&page=${filter.page + 1}">下一页</a></div>`
       : "") +
     // Staff join code (owner only): the staff session itself is created at
-    // /admin/staff/join, but the one-time code has to be issued from here —
+    // /staff/join, but the one-time code has to be issued from here —
     // without this button the owner had no way to let a staff member in.
     (ctx.role === "owner"
       ? `<details><summary>店员加入码</summary>` +
-        `<p class="muted">生成一个 8 位一次性码，店员在 10 分钟内到 <code>/admin/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，过期或用过就作废。</p>` +
+        `<p class="muted">生成一个 8 位一次性码，店员在 10 分钟内到 <code>/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，过期或用过就作废。</p>` +
         `<div class="btn-row"><button class="btn" type="button" id="issue-staff-code">生成加入码</button></div>` +
         `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>`
       : "");
@@ -366,7 +386,7 @@ export function renderAdminOrderDetail(
     (timeline
       ? `<table class="admin"><thead><tr><th>事件</th><th>操作人</th><th>时间</th></tr></thead><tbody>${timeline}</tbody></table>`
       : `<p class="muted">暂无记录。</p>`) +
-    `<p><a href="/admin">← 回订单列表</a></p>`;
+    `<p><a href="${areaBase(ctx)}">← 回订单列表</a></p>`;
   return adminShell(ctx, `订单 ${order.pickup_no}`, "orders", body, `<script>${js}</script>`);
 }
 
@@ -675,7 +695,7 @@ export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): s
     `<main><section class="card" style="max-width:420px;margin:40px auto">` +
     `<h2>店员加入</h2>` +
     `<p class="muted">输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看订单、推进状态。码 10 分钟内有效，只能用一次。</p>` +
-    `<form class="admin" method="post" action="/admin/staff/join">` +
+    `<form class="admin" method="post" action="/staff/join">` +
     `<label>一次性码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
     `<div class="btn-row"><button class="btn" type="submit">加入</button></div></form>` +
     (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +

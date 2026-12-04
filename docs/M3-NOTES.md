@@ -35,9 +35,11 @@
   计数在 Worker 内存里（per-isolate，尽力而为）；高熵口令本身是主防线。
 - **店员**：店主在管理页签发 8 位一次性码（`POST /api/admin/staff-codes`，
   响应里只显示一次；库里只存码的哈希 + 10 分钟过期 + used 标志），店员在
-  `/admin/staff/join` 输入码，原子消费（`UPDATE … WHERE used = 0 AND
+  `/staff/join` 输入码（2026-12-04 前是 `/admin/staff/join`，现 302 到
+  `/staff/join`），原子消费（`UPDATE … WHERE used = 0 AND
   expires_at > now`，改动 1 行才算成功）后建 staff 会话。店员只能看订单
-  列表/详情与推进状态，进菜单/设置/状态页与签发加入码一律 403。
+  列表/详情与推进状态，进菜单/设置/状态页与签发加入码一律 403。店员
+  工作区在 `/staff`（见 STAFF-MODE-NOTES.md 的 staff-path 一节）。
   店员角色不做更细的区分（§9.3 延期项）。
 
 ## 新单提醒（§9.2）

@@ -148,7 +148,7 @@ async function loginStaff(
   const issued = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));
   assert.equal(issued.status, 200, issued.text);
   const code = String(issued.json?.code);
-  const joined = await callAdmin(db, formReq("/admin/staff/join", { code }));
+  const joined = await callAdmin(db, formReq("/staff/join", { code }));
   assert.equal(joined.status, 302, joined.text);
   const staffToken = sessionTokenFrom(joined);
   const staffSession = await db.getSessionByHash(hashSessionToken(staffToken));
@@ -193,13 +193,25 @@ test("staff-mode: staff can list/detail orders, pay, move status, and cancel", a
   const staff = await loginStaff(db);
   const h = { cookie: staff.cookie, "x-csrf-token": staff.csrf };
 
-  // List + detail, HTML and JSON.
-  const list = await callAdmin(db, new Request("https://shop.test/admin", { headers: { cookie: staff.cookie } }));
+  // List + detail, HTML and JSON — all under /staff now.
+  const list = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staff.cookie } }));
   assert.equal(list.status, 200, list.text);
+  // Staff pages link under /staff only: nav, order rows, pagination.
+  assert.match(list.text, /href="\/staff"/);
+  assert.match(list.text, new RegExp(`href="/staff/orders/${UUID1}"`));
+  assert.match(list.text, /href="\/staff\/logout"/);
+  assert.doesNotMatch(list.text, /href="\/admin/);
+  assert.doesNotMatch(list.text, /href="\/admin"/);
+  // The old owner area redirects staff to /staff instead of serving.
+  const oldList = await callAdmin(db, new Request("https://shop.test/admin", { headers: { cookie: staff.cookie } }));
+  assert.equal(oldList.status, 302, oldList.text);
+  assert.equal(oldList.headers.get("location"), "/staff");
   const listApi = await callAdmin(db, new Request("https://shop.test/api/admin/orders", { headers: { cookie: staff.cookie } }));
   assert.equal(listApi.status, 200, listApi.text);
-  const detail = await callAdmin(db, new Request(`https://shop.test/admin/orders/${UUID1}`, { headers: { cookie: staff.cookie } }));
+  const detail = await callAdmin(db, new Request(`https://shop.test/staff/orders/${UUID1}`, { headers: { cookie: staff.cookie } }));
   assert.equal(detail.status, 200, detail.text);
+  assert.match(detail.text, /href="\/staff"/);
+  assert.doesNotMatch(detail.text, /href="\/admin/);
   const detailApi = await callAdmin(db, new Request(`https://shop.test/api/admin/orders/${UUID1}`, { headers: { cookie: staff.cookie } }));
   assert.equal(detailApi.status, 200, detailApi.text);
 
@@ -224,10 +236,11 @@ test("staff-mode: staff gets 403 on every owner-only route", async () => {
   const owner = await loginOwner(db);
   const oh = { cookie: owner.cookie, "x-csrf-token": owner.csrf };
 
-  // Owner-only HTML pages.
+  // Owner-only HTML pages redirect staff to /staff (no 403 page).
   for (const path of ["/admin/menu", "/admin/settings", "/admin/status"]) {
     const res = await callAdmin(db, new Request(`https://shop.test${path}`, { headers: { cookie: staff.cookie } }));
-    assert.equal(res.status, 403, path);
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.get("location"), "/staff", path);
   }
   // Owner-only JSON APIs.
   const forbidden: Array<[string, Request]> = [
@@ -276,7 +289,7 @@ test("staff-mode: refund is owner-only, and staff never see the refund button", 
   assert.equal((await db.getOrderByUuid(UUID1))?.pay_status, "confirmed");
 
   // Staff detail page has no refund button; owner detail page does.
-  const staffDetail = await callAdmin(db, new Request(`https://shop.test/admin/orders/${UUID1}`, { headers: { cookie: staff.cookie } }));
+  const staffDetail = await callAdmin(db, new Request(`https://shop.test/staff/orders/${UUID1}`, { headers: { cookie: staff.cookie } }));
   assert.equal(staffDetail.status, 200);
   assert.ok(!staffDetail.text.includes("data-refund>确认退款"), "staff must not see the refund button");
   const ownerDetail = await callAdmin(db, new Request(`https://shop.test/admin/orders/${UUID1}`, { headers: { cookie: owner.cookie } }));
@@ -367,4 +380,79 @@ test("staff-mode: a legacy deliver_to_desk order stays viewable and completable"
     assert.equal(moved.status, 200, to);
   }
   assert.equal((await db.getOrderByUuid(UUID3))?.order_status, "completed");
+});
+
+// --- Staff area lives at /staff --------------------------------------------
+
+test("staff-path: join page renders at /staff/join and the old path redirects", async () => {
+  const db = seedDb();
+  const page = await callAdmin(db, new Request("https://shop.test/staff/join"));
+  assert.equal(page.status, 200, page.text);
+  assert.match(page.text, /action="\/staff\/join"/);
+  assert.doesNotMatch(page.text, /\/admin\/staff\/join/);
+  assert.doesNotMatch(page.text, /action="\/admin/);
+  for (const method of ["GET", "POST"] as const) {
+    const old = await callAdmin(
+      db,
+      method === "GET"
+        ? new Request("https://shop.test/admin/staff/join")
+        : formReq("/admin/staff/join", { code: "XXXX" }),
+    );
+    assert.equal(old.status, 302, method);
+    assert.equal(old.headers.get("location"), "/staff/join", method);
+  }
+});
+
+test("staff-path: full join flow ends at /staff, and logout returns to /staff/join", async () => {
+  const db = seedDb();
+  await placeOrder(db, UUID1);
+  const { cookie, csrf } = await loginOwner(db);
+  const issued = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, { cookie, "x-csrf-token": csrf }));
+  assert.equal(issued.status, 200, issued.text);
+  const code = String(issued.json?.code);
+  const joined = await callAdmin(db, formReq("/staff/join", { code }));
+  assert.equal(joined.status, 302, joined.text);
+  assert.equal(joined.headers.get("location"), "/staff");
+  const staffToken = sessionTokenFrom(joined);
+  const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
+  assert.equal((await db.getSessionByHash(hashSessionToken(staffToken)))?.role, "staff");
+  const list = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }));
+  assert.equal(list.status, 200, list.text);
+  assert.match(list.text, /001/);
+  // Staff logout revokes the session and returns to the join page.
+  const out = await callAdmin(db, new Request("https://shop.test/staff/logout", { headers: { cookie: staffCookie } }));
+  assert.equal(out.status, 302);
+  assert.equal(out.headers.get("location"), "/staff/join");
+  assert.equal((await db.getSessionByHash(hashSessionToken(staffToken)))?.revoked, 1);
+  const after = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }));
+  assert.equal(after.status, 302);
+  assert.equal(after.headers.get("location"), "/staff/join");
+});
+
+test("staff-path: owner keeps /admin with /admin links; strangers go to the right login", async () => {
+  const db = seedDb();
+  await placeOrder(db, UUID1);
+  const owner = await loginOwner(db);
+  const page = await callAdmin(db, new Request("https://shop.test/admin", { headers: { cookie: owner.cookie } }));
+  assert.equal(page.status, 200, page.text);
+  assert.match(page.text, /href="\/admin"/);
+  assert.match(page.text, /href="\/admin\/settings"/);
+  assert.match(page.text, /href="\/admin\/logout"/);
+  assert.doesNotMatch(page.text, /href="\/staff/);
+  // Owner logout still lands on the owner login.
+  const out = await callAdmin(db, new Request("https://shop.test/admin/logout", { headers: { cookie: owner.cookie } }));
+  assert.equal(out.status, 302);
+  assert.equal(out.headers.get("location"), "/admin/login");
+  // Unauthenticated visitors: /staff -> join page, /admin -> owner login.
+  const anonStaff = await callAdmin(db, new Request("https://shop.test/staff"));
+  assert.equal(anonStaff.status, 302);
+  assert.equal(anonStaff.headers.get("location"), "/staff/join");
+  const anonAdmin = await callAdmin(db, new Request("https://shop.test/admin"));
+  assert.equal(anonAdmin.status, 302);
+  assert.equal(anonAdmin.headers.get("location"), "/admin/login");
+  // An authed staff session visiting the owner login is sent to /staff.
+  const staff = await loginStaff(db);
+  const loginPage = await callAdmin(db, new Request("https://shop.test/admin/login", { headers: { cookie: staff.cookie } }));
+  assert.equal(loginPage.status, 302);
+  assert.equal(loginPage.headers.get("location"), "/staff");
 });

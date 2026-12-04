@@ -172,6 +172,7 @@ function pageContext(
   config: ShopConfig,
   authed: AuthedSession,
   env: AdminEnv,
+  basePath = "/admin",
 ): AdminPageContext {
   return {
     config,
@@ -179,6 +180,7 @@ function pageContext(
     csrfToken: deriveCsrfToken(authed.rawToken),
     version: env.version,
     webhookConfigured: Boolean(env.wecomWebhookUrl),
+    basePath,
   };
 }
 
@@ -204,36 +206,55 @@ export async function handleAdminRequest(
   // Public pages: login + staff join.
   if (method === "GET" && path === "/admin/login") {
     const authed = await resolveSession(request, db, nowMs);
-    if (authed) return redirect("/admin");
+    if (authed) return redirect(authed.session.role === "staff" ? "/staff" : "/admin");
     return htmlResponse(renderAdminLogin(config, { configured: isConfigured(env) }));
   }
   if (method === "POST" && path === "/admin/login") {
     return handleLogin(request, db, env, limiter, config, nowMs);
   }
-  if (method === "GET" && path === "/admin/staff/join") {
+  // Staff join lives at /staff/join. The old /admin/staff/join URL (given
+  // to the owner before the move) redirects there so it does not break.
+  if (method === "GET" && path === "/staff/join") {
     return htmlResponse(renderStaffJoin(config, {}));
   }
-  if (method === "POST" && path === "/admin/staff/join") {
+  if (method === "POST" && path === "/staff/join") {
     return handleStaffJoin(request, db, limiter, config, nowMs);
+  }
+  if (path === "/admin/staff/join") {
+    return redirect("/staff/join");
   }
 
   // Everything else needs a session — fail closed.
   const authed = await resolveSession(request, db, nowMs);
   if (!authed) {
     if (isApi) return errorJson("UNAUTHORIZED", "需要店长登录", 401);
+    if (path === "/staff" || path.startsWith("/staff/")) return redirect("/staff/join");
     return redirect("/admin/login");
   }
-  const ctx = pageContext(config, authed, env);
   const isOwner = authed.session.role === "owner";
 
   if (method === "GET" && path === "/admin/logout") {
     await db.revokeSession(hashSessionToken(authed.rawToken));
     return redirect("/admin/login", { "set-cookie": clearAdminSessionCookie() });
   }
+  if (method === "GET" && path === "/staff/logout") {
+    await db.revokeSession(hashSessionToken(authed.rawToken));
+    return redirect("/staff/join", { "set-cookie": clearAdminSessionCookie() });
+  }
+
+  // /admin pages are owner-only: a staff session is sent to its own
+  // area instead of being shown a 403 page.
+  if (!isOwner && !isApi && path.startsWith("/admin")) {
+    return redirect("/staff");
+  }
+  const ctx = pageContext(config, authed, env);
 
   try {
     // --- HTML pages -------------------------------------------------------
-    if (method === "GET" && path === "/admin") {
+    // The orders list and order detail are shared by the owner area
+    // (/admin) and the staff area (/staff); only the link base differs.
+    const ordersList = async (basePath: string): Promise<Response> => {
+      const areaCtx = pageContext(config, authed, env, basePath);
       const filter = {
         status: url.searchParams.get("status") ?? "",
         order_date: url.searchParams.get("date") ?? shopDateString(nowMs, config.timezone),
@@ -248,7 +269,22 @@ export async function handleAdminRequest(
         offset: (filter.page - 1) * ADMIN_PAGE_LIMIT,
       });
       const maxUpdatedAt = orders.reduce((m, o) => Math.max(m, o.updated_at), 0);
-      return htmlResponse(renderAdminOrders(ctx, orders, total, filter, maxUpdatedAt));
+      return htmlResponse(renderAdminOrders(areaCtx, orders, total, filter, maxUpdatedAt));
+    };
+    const orderDetail = async (uuid: string, basePath: string): Promise<Response> => {
+      const order = await db.getOrderByUuid(uuid);
+      if (!order) return htmlResponse(renderErrorPage(config, 404, "订单不存在"), 404);
+      const events = await db.listOrderEvents(order.order_uuid);
+      const next = [...(ORDER_TRANSITIONS[order.order_status as OrderStatus] ?? [])];
+      return htmlResponse(
+        renderAdminOrderDetail(pageContext(config, authed, env, basePath), order, events, next),
+      );
+    };
+    if (method === "GET" && path === "/admin") {
+      return ordersList("/admin");
+    }
+    if (method === "GET" && path === "/staff") {
+      return ordersList("/staff");
     }
     if (method === "GET" && path === "/admin/menu") {
       if (!isOwner) return htmlResponse(renderErrorPage(config, 403, "店员账号没有菜单管理权限"), 403);
@@ -293,11 +329,11 @@ export async function handleAdminRequest(
     }
     const detailMatch = /^\/admin\/orders\/([0-9a-f-]+)$/i.exec(path);
     if (method === "GET" && detailMatch) {
-      const order = await db.getOrderByUuid(detailMatch[1] as string);
-      if (!order) return htmlResponse(renderErrorPage(config, 404, "订单不存在"), 404);
-      const events = await db.listOrderEvents(order.order_uuid);
-      const next = [...(ORDER_TRANSITIONS[order.order_status as OrderStatus] ?? [])];
-      return htmlResponse(renderAdminOrderDetail(ctx, order, events, next));
+      return orderDetail(detailMatch[1] as string, "/admin");
+    }
+    const staffDetailMatch = /^\/staff\/orders\/([0-9a-f-]+)$/i.exec(path);
+    if (method === "GET" && staffDetailMatch) {
+      return orderDetail(staffDetailMatch[1] as string, "/staff");
     }
 
     // --- Image upload (multipart, not JSON) ---------------------------
@@ -392,7 +428,7 @@ export async function handleAdminRequest(
   }
 
   if (isApi) return errorJson("NOT_FOUND", "Not found", 404);
-  return redirect("/admin");
+  return redirect(path === "/staff" || path.startsWith("/staff/") ? "/staff" : "/admin");
 }
 
 async function handleLogin(
@@ -476,7 +512,7 @@ async function handleStaffJoin(
     expiresAt: nowMs + SESSION_TTL_MS,
     createdAt: nowMs,
   });
-  return redirect("/admin", {
+  return redirect("/staff", {
     "set-cookie": adminSessionCookie(token, SESSION_TTL_MS / 1000),
   });
 }
