@@ -125,7 +125,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["shop.opening_hours"], "9:00-17:00");
   assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
   assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
-  // M2.2: intro + team seed as settings (team = 13 members, full names).
+  // M2.2: intro + team seed as settings (team = 14 members, full names).
   // M2.3: 陈业昕's 技术总监 removed (he keeps 实习咖啡师 only);
   // 杨扬 added as 咖啡豆供应商. M2.5: 刘彦超's two entries merged
   // into one (chairman + barista + developer); Muse gains 开发者 —
@@ -151,7 +151,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
     link?: string;
     referral_code?: string;
   }[];
-  assert.equal(team.length, 13);
+  assert.equal(team.length, 14);
   assert.equal(team.find((m) => m.roles.includes("特聘拉花师"))?.name, "赵若男");
   assert.equal(team.find((m) => m.roles.includes("市场总监"))?.name, "蒋婷");
   assert.equal(team.find((m) => m.roles.includes("咖啡豆供应商"))?.name, "杨扬");
