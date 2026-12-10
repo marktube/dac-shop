@@ -182,3 +182,27 @@ end to end after the fix: /staff/join → 200 (form posts to /staff/join);
 issue code → 200 (8 digits); join at /staff/join → 302; staff /staff →
 200 (shows 店员， zero /admin hrefs); staff /admin → 302 to /staff.
 Test sessions deleted. Tests: 202 pass.
+
+## Poll false "N 个订单更新" banner — bug + fix (2026-12-10, commit 9210ebd)
+
+- Symptom (user report): after filtering the orders list to a view with no
+  matches, the page kept showing "有 50 个订单更新，点击刷新查看。" and
+  re-showing it after a while. The user suspected order status updates not
+  being handled — close: the status updates WERE recorded (updated_at is
+  bumped on cancel/status/pay/refund), but the poll re-reported them as new.
+- Root cause, two parts: (1) `ordersList` computed the poll baseline
+  `maxUpdatedAt` as the max `updated_at` of the current page — 0 when the
+  filtered list is empty — so the poll fetched `updated_since=0` and every
+  historical order counted as fresh (all 50 cancelled Dec 2–4 orders).
+  Idle >10s, the poll auto-reloads the page, which resets the baseline to
+  0 again — the false banner looped forever. (2) The poll fetched only
+  `updated_since`, ignoring the active date/status/q filter, so updates
+  outside the current view raised the banner too.
+- Fix: (1) fall back to `nowMs` when the filtered list is empty, so only
+  changes after this render count; (2) the poll script reads the filter
+  form (date/status/q) and appends it to the feed URL (the API already
+  accepted those params). Regression tests in m3.test.ts (212 pass).
+- Live verification (throwaway owner session, deleted after): filtered
+  view `?date=2026-12-10&status=created` shows "没有符合条件的订单",
+  `poll-since` is the render time (not 0), the poll script carries the
+  filter readers, and the feed with the new baseline returns 0 orders.
