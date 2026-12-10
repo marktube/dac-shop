@@ -555,6 +555,57 @@ test("m3: admin orders API — polling filter and detail JSON", async () => {
   assert.match(page.text, /已下单/);
 });
 
+test("m3: poll baseline — empty filtered list uses now, not 0 (no false '50 updates')", async () => {
+  const db = seedDb();
+  // Two old cancelled orders exist, but the filter matches none of them:
+  // before the fix, poll-since was 0 and the poll reported all history
+  // as fresh ("有 50 个订单更新" on the live shop, Dec 2026).
+  await placeOrder(db, UUID1, "geisha-dirty", NOW);
+  await placeOrder(db, UUID2, "orange-c-americano", NOW + 1000);
+  const { cookie, csrf } = await loginOwner(db);
+  const headers = { cookie, "x-csrf-token": csrf };
+  await callAdmin(db, req("POST", `/api/admin/orders/${UUID1}/status`, { to_status: "cancelled" }, headers));
+  await callAdmin(db, req("POST", `/api/admin/orders/${UUID2}/status`, { to_status: "cancelled" }, headers));
+  const page = await callAdmin(
+    db,
+    new Request("https://shop.test/admin?date=2026-12-02&status=created", { headers }),
+  );
+  assert.equal(page.status, 200);
+  assert.match(page.text, /没有符合条件的订单/);
+  // poll-since must be the render time, not 0.
+  const since = page.text.match(/id="poll-since"[^>]*>(\d+)</);
+  assert.ok(since, "poll-since span present");
+  assert.equal(Number(since[1]), NOW);
+  // And the poll feed with that baseline reports nothing fresh.
+  const poll = await callAdmin(
+    db,
+    new Request(`https://shop.test/api/admin/orders?updated_since=${NOW}&status=created`, { headers }),
+  );
+  assert.equal((poll.json?.orders as unknown[]).length, 0);
+  // The same baseline WITHOUT the status filter still sees nothing new
+  // either (both orders were cancelled before NOW).
+  const pollAll = await callAdmin(
+    db,
+    new Request(`https://shop.test/api/admin/orders?updated_since=${NOW}`, { headers }),
+  );
+  assert.equal((pollAll.json?.orders as unknown[]).length, 0);
+});
+
+test("m3: poll request carries the active list filter", async () => {
+  const db = seedDb();
+  const { cookie } = await loginOwner(db);
+  const page = await callAdmin(
+    db,
+    new Request("https://shop.test/admin?date=2026-12-02&status=created", { headers: { cookie } }),
+  );
+  assert.equal(page.status, 200);
+  // The poll script reads the filter form and appends it to the feed URL,
+  // so updates outside the current view never raise the banner.
+  assert.match(page.text, /querySelector\('input\[name="date"\]'\)/);
+  assert.match(page.text, /querySelector\('select\[name="status"\]'\)/);
+  assert.match(page.text, /qs\+='&status='\+encodeURIComponent\(statusEl\.value\)/);
+});
+
 test("m3: status page shows counts and version, and no contact info", async () => {
   const db = seedDb();
   await placeOrder(db, UUID1);

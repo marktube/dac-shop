@@ -304,7 +304,15 @@ export async function handleAdminRequest(
         limit: ADMIN_PAGE_LIMIT,
         offset: (filter.page - 1) * ADMIN_PAGE_LIMIT,
       });
-      const maxUpdatedAt = orders.reduce((m, o) => Math.max(m, o.updated_at), 0);
+      // Poll baseline: the newest update on this page. When the filtered
+      // list is empty the reduce would yield 0, and the poll would then
+      // report every historical order as a "new update" (the Dec 2026
+      // false "50 个订单更新" banner). Fall back to now so only changes
+      // after this render count.
+      const maxUpdatedAt =
+        orders.length > 0
+          ? orders.reduce((m, o) => Math.max(m, o.updated_at), 0)
+          : nowMs;
       return htmlResponse(renderAdminOrders(areaCtx, orders, total, filter, maxUpdatedAt));
     };
     const orderDetail = async (uuid: string, basePath: string): Promise<Response> => {
