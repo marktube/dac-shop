@@ -118,3 +118,25 @@ applies every file in `migrations/`), and `doctor` now expects the
 3. Edit each product, pick the line in the 产品线 dropdown, 保存.
    The line appears on the customer menu as soon as one listed
    product belongs to it.
+
+## Live deployment (2026-12-14)
+
+- Migration 0007 applied to live D1 BEFORE the code deploy. Backfill
+  created 5 lines from the live products: `milk-tea`/启遇 (the owner had
+  already added 晴风初度 via admin with series=启遇, category=milk-tea,
+  so the new line appeared automatically and sorts first), `geisha-lab`/
+  瑰夏研究所， `tea-milk-coffee`/茶味奶咖系列， `inspiration-collab`/
+  灵感联名系列， `fruity-variable`/果味变量系列. All 10 products assigned.
+- 启遇 line copy filled directly in D1 (owner-supplied Chinese
+  description verbatim; name_en `Qiyu` + English description approved by
+  the owner). `name_en` also set for the four existing lines from
+  menu.json. Full seed re-apply deliberately NOT done (would upsert the
+  9 seeded products over any admin edits).
+- Live verification (throwaway sessions, deleted after): menu view shows
+  启遇 section first with description + 晴风初度； 茶味奶咖系列 hidden
+  (its only product is delisted); /order sections render; English menu
+  shows Qiyu + English description + Geisha Lab; `/api/menu` returns 4
+  product_lines (empty line excluded) and 晴风初度 line_id=milk-tea;
+  admin menu page has the 产品线 section with 启遇 listed; staff POST
+  /api/admin/product-lines → 403.
+- 晴风初度 remains available=0 (sold out) by the owner's choice.
