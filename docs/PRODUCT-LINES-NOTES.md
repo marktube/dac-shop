@@ -179,3 +179,17 @@ deploy; code-only, no migration, no seed change.
   create with English fields persists via the real SQL path;
   present-empty clears; absent preserves; caps reject/accept at the
   boundary.
+
+## Live verification (2026-12-14, commit 0660b14)
+
+- English menu page serves the header-measurement script (offsetHeight +
+  resize/load/view-switch re-measure); the "Menu" heading can no longer
+  slide under the wrapped English header.
+- Admin menu page (throwaway owner session, deleted after) shows
+  badge_en/tags_en/description_en fields with 英文徽章/英文描述 labels,
+  pre-filled with 晴风初度's English copy (filled via D1 earlier the same
+  day with the owner's approval); 描述 is now a textarea.
+- The four existing lines' descriptions were also filled the same day:
+  expanded from the one-line paraphrases in the qidi extraction doc,
+  zh+en approved by the owner (茶味奶咖's stays hidden until its product
+  is relisted).
