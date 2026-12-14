@@ -34,6 +34,7 @@ import {
   type OrderInput,
   type OrderItemInput,
   type OrderRow,
+  type ProductLineRow,
   type ProductRow,
   type ShopDb,
 } from "./db.ts";
@@ -384,11 +385,31 @@ async function handleLookup(
   return htmlResponse(renderLookupPage(config, order, { autoRefresh }));
 }
 
-function menuJson(config: ShopConfig, rows: readonly ProductRow[]): Response {
+function menuJson(
+  config: ShopConfig,
+  rows: readonly ProductRow[],
+  lines: readonly ProductLineRow[],
+): Response {
   const products = displayProducts(rows);
+  // Only lines with at least one listed product are named — an empty
+  // line is invisible on every customer surface, this API included.
+  const visibleLineIds = new Set(
+    products.map((p) => p.line_id).filter((id): id is string => id !== null),
+  );
   return jsonResponse({
     currency_unit: config.currencyUnit,
     minor_unit: config.minorUnit,
+    product_lines: lines
+      .filter((l) => visibleLineIds.has(l.line_id))
+      .map((l) => ({
+        line_id: l.line_id,
+        name: l.name,
+        name_en: l.name_en,
+        description: l.description,
+        description_en: l.description_en,
+        image_key: l.image_key,
+        sort_order: l.sort_order,
+      })),
     products: products.map((p) => ({
       product_id: p.product_id,
       name: p.name,
@@ -396,6 +417,7 @@ function menuJson(config: ShopConfig, rows: readonly ProductRow[]): Response {
       price_amount: p.price_amount,
       category: p.category,
       series: p.series,
+      line_id: p.line_id,
       badge: p.badge,
       badge_en: p.badge_en,
       tags: p.tags,
@@ -434,24 +456,27 @@ export async function handleWebRequest(
     if (method === "GET" && path === "/") {
       const config = await loadShopConfig(db);
       const rows = await db.listListedProducts();
+      const lines = await db.listProductLines();
       const products = displayProducts(rows);
       // Bilingual showcase (M2.3): ?lang=en renders the English page;
       // ?view=team|menu opens that view initially (default: intro hero).
       const lang = parseLang(url.searchParams.get("lang"));
       const view = parseShowcaseView(url.searchParams.get("view"));
-      return htmlResponse(renderShowcasePage(config, products, { lang, view }));
+      return htmlResponse(renderShowcasePage(config, products, { lang, view, lines }));
     }
     if (method === "GET" && path === "/order") {
       const config = await loadShopConfig(db);
       const rows = await db.listListedProducts();
+      const lines = await db.listProductLines();
       const products = displayProducts(rows);
       const lang = parseLang(url.searchParams.get("lang"));
-      return htmlResponse(renderOrderPage(config, products, { lang }));
+      return htmlResponse(renderOrderPage(config, products, { lang, lines }));
     }
     if (method === "GET" && path === "/api/menu") {
       const config = await loadShopConfig(db);
       const rows = await db.listListedProducts();
-      return menuJson(config, rows);
+      const lines = await db.listProductLines();
+      return menuJson(config, rows, lines);
     }
     if (method === "POST" && path === "/api/orders") {
       const config = await loadShopConfig(db);

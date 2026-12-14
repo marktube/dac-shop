@@ -11,7 +11,7 @@ import { deriveCsrfToken, hashPassphrase, RateLimiter } from "../adapters/web/au
 import { DEFAULT_CONFIG, loadShopConfig } from "../adapters/web/config.ts";
 import { renderLookupPage } from "../adapters/web/render.ts";
 import { renderAdminOrderDetail, renderAdminStatus } from "../adapters/web/admin-render.ts";
-import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+import { productLinesFromSeedMenu, productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
 import { liveDb } from "./helpers.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -45,6 +45,7 @@ function seedDb(extraSettings: Record<string, string> = {}): MemoryShopDb {
     price_amount: p.price_amount,
     category: p.category,
     series: p.series,
+    line_id: p.line_id,
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
@@ -60,6 +61,7 @@ function seedDb(extraSettings: Record<string, string> = {}): MemoryShopDb {
   return new MemoryShopDb({
     settings: { ...settingsFromSeedBrand(brand), ...extraSettings },
     products,
+    productLines: productLinesFromSeedMenu(menu),
   });
 }
 

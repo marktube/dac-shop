@@ -15,8 +15,9 @@ export function parseLang(raw: string | null | undefined): Lang {
 export interface UiStrings {
   /** Page title of the compact order page. */
   orderTitle: string;
-  /** Fallback series heading when a product has no series. */
-  menuFallback: string;
+  /** Heading for the final section of products that belong to no
+   *  product line (shown only when line sections also exist). */
+  otherProducts: string;
   quantity: string;
   maxPerDrink: string;
   lineNotePlaceholder: string;
@@ -77,7 +78,7 @@ export interface UiStrings {
 export const UI: Readonly<Record<Lang, UiStrings>> = {
   zh: {
     orderTitle: "点单",
-    menuFallback: "菜单",
+    otherProducts: "其他产品",
     quantity: "数量",
     maxPerDrink: "每款最多 4 杯",
     lineNotePlaceholder: "单品备注（可选）",
@@ -126,7 +127,7 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
   },
   en: {
     orderTitle: "Order",
-    menuFallback: "Menu",
+    otherProducts: "More",
     quantity: "Quantity",
     maxPerDrink: "Max 4 cups per drink",
     lineNotePlaceholder: "Note for this drink (optional)",

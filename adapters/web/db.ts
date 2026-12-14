@@ -64,6 +64,10 @@ export interface ProductRow {
   price_amount: number;
   category: string | null;
   series: string | null;
+  /** Product line this product belongs to (0007); null = ungrouped.
+   *  category/series above are a denormalized cache of the line
+   *  (category = line_id, series = line name), synced on save. */
+  line_id: string | null;
   badge: string | null;
   /** JSON array of flavour tags. */
   tags: string;
@@ -82,6 +86,30 @@ export interface ProductRow {
    *  (hidden from menu / order pages, visible only in /admin). Distinct
    *  from available (sold-out still shows, greyed). */
   listed: number;
+  sort_order: number;
+}
+
+/** One product_lines row (0007): a named, described level above
+ *  products. A line with no listed products is invisible on customer
+ *  surfaces; deleting a line ungroups its products, never deletes them. */
+export interface ProductLineRow {
+  line_id: string;
+  name: string;
+  name_en: string | null;
+  description: string | null;
+  description_en: string | null;
+  image_key: string | null;
+  sort_order: number;
+}
+
+/** A product line as written by /admin (validated by the caller). */
+export interface ProductLineInput {
+  line_id: string;
+  name: string;
+  name_en: string | null;
+  description: string | null;
+  description_en: string | null;
+  image_key: string | null;
   sort_order: number;
 }
 
@@ -177,6 +205,16 @@ export interface ShopDb {
    *  GET /api/menu, the order page, the showcase menu view and the AI
    *  menu text see. The admin list (listProducts) returns everything. */
   listListedProducts(): Promise<ProductRow[]>;
+  /** All product lines, in display order (sort_order, then line_id). */
+  listProductLines(): Promise<ProductLineRow[]>;
+  /** Inserts or fully replaces a product line, and refreshes the
+   *  series cache on its products (series = the line's name).
+   *  Returns the stored row. */
+  upsertProductLine(line: ProductLineInput, nowMs: number): Promise<ProductLineRow>;
+  /** Deletes a product line; its products become ungrouped
+   *  (line_id/series/category cleared) but are never deleted.
+   *  Returns false when the line does not exist. */
+  deleteProductLine(line_id: string, nowMs: number): Promise<boolean>;
   getPickupCounter(order_date: string): Promise<number>;
   getOrderByUuid(order_uuid: string): Promise<OrderRow | null>;
   getOrderByTokenHash(token_hash: string): Promise<OrderRow | null>;
@@ -377,6 +415,9 @@ export interface ProductInput {
   price_amount: number;
   category: string | null;
   series: string | null;
+  /** Owning product line (0007); null = ungrouped. Always set
+   *  explicitly — D1/SQLite .bind() rejects undefined. */
+  line_id: string | null;
   badge: string | null;
   badge_en: string | null;
   tags: string[];
@@ -492,7 +533,7 @@ const ORDER_COLUMNS =
 /** Product columns, in ProductRow order — shared by listProducts and
  *  listListedProducts so the two can never drift apart. */
 const PRODUCT_COLUMNS =
-  "product_id, name, name_en, price_amount, category, series, badge, tags, " +
+  "product_id, name, name_en, price_amount, category, series, line_id, badge, tags, " +
   "description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, sort_order";
 
 function rowToOrder(row: Record<string, unknown>, items: OrderItemRow[]): OrderRow {
@@ -561,6 +602,72 @@ export class D1ShopDb implements ShopDb {
       )
       .all<ProductRow>();
     return results;
+  }
+
+  async listProductLines(): Promise<ProductLineRow[]> {
+    const { results } = await this.db
+      .prepare(
+        "SELECT line_id, name, name_en, description, description_en, image_key, sort_order " +
+          "FROM product_lines ORDER BY sort_order ASC, line_id ASC",
+      )
+      .all<ProductLineRow>();
+    return results;
+  }
+
+  async upsertProductLine(line: ProductLineInput, nowMs: number): Promise<ProductLineRow> {
+    // One batch: the line row plus the series-cache refresh on its
+    // products, so a rename never leaves products showing the old name.
+    await this.db.batch([
+      this.db
+        .prepare(
+          "INSERT INTO product_lines (line_id, name, name_en, description, description_en, " +
+            "image_key, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+            "ON CONFLICT(line_id) DO UPDATE SET name = excluded.name, " +
+            "name_en = excluded.name_en, description = excluded.description, " +
+            "description_en = excluded.description_en, image_key = excluded.image_key, " +
+            "sort_order = excluded.sort_order, updated_at = excluded.updated_at",
+        )
+        .bind(
+          line.line_id,
+          line.name,
+          // .bind() rejects undefined — nullables arrive as null.
+          line.name_en ?? null,
+          line.description ?? null,
+          line.description_en ?? null,
+          line.image_key ?? null,
+          line.sort_order,
+          nowMs,
+          nowMs,
+        ),
+      this.db
+        .prepare("UPDATE products SET series = ?, category = ? WHERE line_id = ?")
+        .bind(line.name, line.line_id, line.line_id),
+    ]);
+    const rows = await this.listProductLines();
+    const row = rows.find((r) => r.line_id === line.line_id);
+    if (!row) throw new Error(`upsertProductLine: line ${line.line_id} vanished`);
+    return row;
+  }
+
+  async deleteProductLine(line_id: string, nowMs: number): Promise<boolean> {
+    void nowMs;
+    // One batch: ungroup the products first (clearing the series
+    // cache too), then drop the line. Products are never deleted
+    // with their line.
+    const existing = await this.db
+      .prepare("SELECT line_id FROM product_lines WHERE line_id = ?")
+      .bind(line_id)
+      .first<{ line_id: string }>();
+    if (!existing) return false;
+    await this.db.batch([
+      this.db
+        .prepare(
+          "UPDATE products SET line_id = NULL, series = NULL, category = NULL WHERE line_id = ?",
+        )
+        .bind(line_id),
+      this.db.prepare("DELETE FROM product_lines WHERE line_id = ?").bind(line_id),
+    ]);
+    return true;
   }
 
   async getPickupCounter(order_date: string): Promise<number> {
@@ -966,11 +1073,11 @@ export class D1ShopDb implements ShopDb {
     await this.db
       .prepare(
         "INSERT INTO products (product_id, name, name_en, price_amount, category, " +
-          "series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, " +
-          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "series, line_id, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, " +
+          "sort_order, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, " +
           "name_en = excluded.name_en, price_amount = excluded.price_amount, " +
-          "category = excluded.category, series = excluded.series, " +
+          "category = excluded.category, series = excluded.series, line_id = excluded.line_id, " +
           "badge = excluded.badge, tags = excluded.tags, " +
           "description = excluded.description, description_en = excluded.description_en, " +
           "tags_en = excluded.tags_en, badge_en = excluded.badge_en, option_groups = excluded.option_groups, " +
@@ -988,6 +1095,7 @@ export class D1ShopDb implements ShopDb {
         product.price_amount,
         product.category ?? null,
         product.series ?? null,
+        product.line_id ?? null,
         product.badge ?? null,
         JSON.stringify(product.tags ?? []),
         product.description ?? null,
@@ -1419,6 +1527,7 @@ interface StoredToken {
 export class MemoryShopDb implements ShopDb {
   private readonly settings = new Map<string, string>();
   private readonly products = new Map<string, ProductRow>();
+  private readonly productLines = new Map<string, ProductLineRow>();
   private readonly orders = new Map<string, OrderRow>();
   private readonly tokens = new Map<string, StoredToken>();
   private readonly counters = new Map<string, number>();
@@ -1435,9 +1544,14 @@ export class MemoryShopDb implements ShopDb {
   private readonly answers = new Map<string, AnswerRow>();
   private readonly aiTasks = new Map<string, AiTaskRow>();
 
-  constructor(seed?: { settings?: Record<string, string>; products?: ProductRow[] }) {
+  constructor(seed?: {
+    settings?: Record<string, string>;
+    products?: ProductRow[];
+    productLines?: ProductLineRow[];
+  }) {
     for (const [k, v] of Object.entries(seed?.settings ?? {})) this.settings.set(k, v);
     for (const p of seed?.products ?? []) this.products.set(p.product_id, { ...p });
+    for (const l of seed?.productLines ?? []) this.productLines.set(l.line_id, { ...l });
   }
 
   async setSetting(key: string, value: string): Promise<void> {
@@ -1453,6 +1567,10 @@ export class MemoryShopDb implements ShopDb {
 
   addProduct(product: ProductRow): void {
     this.products.set(product.product_id, { ...product });
+  }
+
+  addProductLine(line: ProductLineRow): void {
+    this.productLines.set(line.line_id, { ...line });
   }
 
   async getSetting(key: string): Promise<string | null> {
@@ -1471,6 +1589,48 @@ export class MemoryShopDb implements ShopDb {
 
   async listListedProducts(): Promise<ProductRow[]> {
     return (await this.listProducts()).filter((p) => p.listed === 1);
+  }
+
+  async listProductLines(): Promise<ProductLineRow[]> {
+    return [...this.productLines.values()]
+      .sort((a, b) => a.sort_order - b.sort_order || a.line_id.localeCompare(b.line_id))
+      .map((l) => ({ ...l }));
+  }
+
+  async upsertProductLine(line: ProductLineInput, nowMs: number): Promise<ProductLineRow> {
+    void nowMs;
+    const row: ProductLineRow = {
+      line_id: line.line_id,
+      name: line.name,
+      name_en: line.name_en ?? null,
+      description: line.description ?? null,
+      description_en: line.description_en ?? null,
+      image_key: line.image_key ?? null,
+      sort_order: line.sort_order,
+    };
+    this.productLines.set(line.line_id, row);
+    // Series-cache refresh, same as D1ShopDb.
+    for (const p of this.products.values()) {
+      if (p.line_id === line.line_id) {
+        p.series = line.name;
+        p.category = line.line_id;
+      }
+    }
+    return { ...row };
+  }
+
+  async deleteProductLine(line_id: string, nowMs: number): Promise<boolean> {
+    void nowMs;
+    if (!this.productLines.has(line_id)) return false;
+    for (const p of this.products.values()) {
+      if (p.line_id === line_id) {
+        p.line_id = null;
+        p.series = null;
+        p.category = null;
+      }
+    }
+    this.productLines.delete(line_id);
+    return true;
   }
 
   async getPickupCounter(order_date: string): Promise<number> {
@@ -1722,6 +1882,7 @@ export class MemoryShopDb implements ShopDb {
       price_amount: product.price_amount,
       category: product.category,
       series: product.series,
+      line_id: product.line_id ?? null,
       badge: product.badge,
       badge_en: product.badge_en,
       tags: JSON.stringify(product.tags),

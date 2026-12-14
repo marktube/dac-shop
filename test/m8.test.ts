@@ -14,7 +14,7 @@ import { handleAdminRequest, type AdminEnv } from "../adapters/web/admin.ts";
 import { deriveCsrfToken, hashPassphrase, RateLimiter } from "../adapters/web/auth.ts";
 import { loadShopConfig } from "../adapters/web/config.ts";
 import { renderShowcasePage } from "../adapters/web/render.ts";
-import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+import { productLinesFromSeedMenu, productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
 import type { R2UploadBucketLike } from "../adapters/web/assets.ts";
 import { liveDb } from "./helpers.ts";
 import { CfClient } from "../cli/src/cf.ts";
@@ -77,6 +77,7 @@ function seedDb(): MemoryShopDb {
     price_amount: p.price_amount,
     category: p.category,
     series: p.series,
+    line_id: p.line_id,
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
@@ -89,7 +90,7 @@ function seedDb(): MemoryShopDb {
     listed: 1,
     sort_order: p.sort_order,
   }));
-  return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
+  return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products, productLines: productLinesFromSeedMenu(menu) });
 }
 
 function req(method: string, path: string, body?: unknown, headers?: Record<string, string>): Request {
@@ -285,7 +286,7 @@ test("m8: doctor: bad token fails fast and the missing-table hint names the fix"
   const d1 = checks2.find((c) => c.id === "d1");
   assert.ok(d1);
   assert.equal(d1.ok, false);
-  assert.match(d1.detail, /缺表：orders/);
+  assert.match(d1.detail, /缺表：.*orders/);
   const r2 = checks2.find((c) => c.id === "r2");
   assert.ok(r2?.ok, "FlareDrive shops skip the R2 check");
 });

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { MemoryShopDb, type ProductRow } from "../adapters/web/db.ts";
 import { handleWebRequest } from "../adapters/web/handlers.ts";
 import {
+  productLinesFromSeedMenu,
   productsFromSeedMenu,
   seriesNamesEnFromSeedMenu,
   settingsFromSeedBrand,
@@ -27,6 +28,7 @@ function seedDb(): MemoryShopDb {
     price_amount: p.price_amount,
     category: p.category,
     series: p.series,
+    line_id: p.line_id,
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
@@ -41,7 +43,7 @@ function seedDb(): MemoryShopDb {
   }));
   const settings = settingsFromSeedBrand(brand);
   settings["menu.series_en"] = JSON.stringify(seriesNamesEnFromSeedMenu(menu));
-  return new MemoryShopDb({ settings, products });
+  return new MemoryShopDb({ settings, products, productLines: productLinesFromSeedMenu(menu) });
 }
 
 function req(method: string, path: string, body?: unknown): Request {
@@ -287,7 +289,9 @@ test("showcase: series English names come from the seed (no hardcoded map)", asy
   for (const name of ["Geisha Lab", "Tea-Milk Coffee Series", "Inspiration Collaboration Series", "Fruity Variable Series"]) {
     assert.ok(en.text.includes(name), `missing series heading: ${name}`);
   }
-  // Without the menu.series_en setting the heading falls back to Chinese.
+  // Product-line headings (0007): line.name_en wins; without it the
+  // legacy menu.series_en setting still supplies the English name;
+  // with neither, the heading falls back to Chinese.
   const menu = JSON.parse(readFileSync(`${ROOT}examples/dac/seed/menu.json`, "utf8"));
   const brand = JSON.parse(readFileSync(`${ROOT}examples/dac/brand.json`, "utf8"));
   const products: ProductRow[] = productsFromSeedMenu(menu).map((p) => ({
@@ -297,6 +301,7 @@ test("showcase: series English names come from the seed (no hardcoded map)", asy
     price_amount: p.price_amount,
     category: p.category,
     series: p.series,
+    line_id: p.line_id,
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
@@ -309,10 +314,21 @@ test("showcase: series English names come from the seed (no hardcoded map)", asy
     listed: 1,
     sort_order: p.sort_order,
   }));
-  const dbNoSeries = new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
+  const linesNoEn = productLinesFromSeedMenu(menu).map((l) => ({ ...l, name_en: null }));
+  const legacySettings = settingsFromSeedBrand(brand);
+  legacySettings["menu.series_en"] = JSON.stringify(seriesNamesEnFromSeedMenu(menu));
+  const dbLegacy = new MemoryShopDb({ settings: legacySettings, products, productLines: linesNoEn });
+  const legacy = await get(dbLegacy, "/?lang=en");
+  assert.equal(legacy.status, 200);
+  assert.ok(legacy.text.includes("Geisha Lab"), "legacy menu.series_en supplies the English heading");
+  const dbNoSeries = new MemoryShopDb({
+    settings: settingsFromSeedBrand(brand),
+    products,
+    productLines: linesNoEn,
+  });
   const fallback = await get(dbNoSeries, "/?lang=en");
   assert.equal(fallback.status, 200);
-  assert.ok(fallback.text.includes("瑰夏研究所"), "series heading falls back to Chinese");
+  assert.ok(fallback.text.includes("瑰夏研究所"), "line heading falls back to Chinese");
 });
 
 test("i18n: ?lang=en renders English descriptions/tags/badges, no Chinese description remains", async () => {
@@ -371,6 +387,7 @@ test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", as
     price_amount: 1500,
     category: "geisha-lab",
     series: "瑰夏研究所",
+    line_id: "geisha-lab",
     badge: "招牌款",
     badge_en: null,
     tags: JSON.stringify(["花果香"]),
@@ -391,6 +408,7 @@ test("i18n: ?lang=en falls back to Chinese when a product has no _en fields", as
       price_amount: fallbackProduct.price_amount,
       category: fallbackProduct.category,
       series: fallbackProduct.series,
+      line_id: fallbackProduct.line_id,
       badge: fallbackProduct.badge,
       badge_en: null,
       tags: ["花果香"],

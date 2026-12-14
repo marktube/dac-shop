@@ -12,7 +12,7 @@ import { esc, ORDER_EVENT_LABELS, ORDER_STATUS_LABELS, PAY_STATUS_LABELS, pageSh
 import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
 import { BRAND_SETTINGS_FIELDS } from "./brand-settings.ts";
 import type { ShopConfig } from "./config.ts";
-import type { ConfirmedPayment, OrderEventRow, OrderRow, ProductRow } from "./db.ts";
+import type { ConfirmedPayment, OrderEventRow, OrderRow, ProductLineRow, ProductRow } from "./db.ts";
 
 export interface AdminPageContext {
   config: ShopConfig;
@@ -64,6 +64,8 @@ const ADMIN_CSS = [
   ".ok{color:#2c6b34;font-size:14px;margin:8px 0}",
   "details.product{margin:10px 0}",
   "details.product summary{cursor:pointer;font-weight:700}",
+  "details.line{margin:10px 0}",
+  "details.line summary{cursor:pointer;font-weight:700}",
   ".kv-table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}",
   ".kv-table td{border-bottom:1px solid #eee;padding:8px 6px;vertical-align:top;word-break:break-all}",
   ".kv-table td:first-child{color:#777;white-space:nowrap}",
@@ -419,11 +421,62 @@ export function renderAdminOrderDetail(
   return adminShell(ctx, `订单 ${order.pickup_no}`, "orders", body, `<script>${js}</script>`);
 }
 
-/** Menu manager: product list with sold-out toggles + edit/add forms. */
+/** Menu manager: product-line section + product list with sold-out
+ *  toggles + edit/add forms. Shared by /admin/menu (owner) and
+ *  /manager (product manager) — same page, different area base. */
 export function renderAdminMenu(
   ctx: AdminPageContext,
   products: ProductRow[],
+  lines: ProductLineRow[] = [],
 ): string {
+  const lineById = new Map(lines.map((l) => [l.line_id, l]));
+  const lineOptions = (selected: string | null): string =>
+    `<option value=""${selected === null ? " selected" : ""}>不属于任何产品线</option>` +
+    lines
+      .map(
+        (l) =>
+          `<option value="${esc(l.line_id)}"${l.line_id === selected ? " selected" : ""}>${esc(l.name)}</option>`,
+      )
+      .join("");
+  const lineSelect = (selected: string | null): string =>
+    `<label>产品线 <select name="line_id">${lineOptions(selected)}</select></label>`;
+  const lineFormFields = (l: ProductLineRow | null): string =>
+    (l
+      ? `<p class="muted">产品线 ID：<code>${esc(l.line_id)}</code>（创建后不可改）</p>`
+      : `<label>产品线 ID（英文小写 + 连字符，如 qiyu；创建后不可改） <input type="text" name="line_id" required maxlength="100" pattern="[a-z0-9-]+"></label>`) +
+    `<label>名称 <input type="text" name="name" value="${esc(l?.name ?? "")}" required maxlength="100"></label>` +
+    `<label>英文名 <input type="text" name="name_en" value="${esc(l?.name_en ?? "")}" maxlength="100"></label>` +
+    `<label>描述（显示在菜单页该产品线标题下） <textarea name="description" maxlength="1000">${esc(l?.description ?? "")}</textarea></label>` +
+    `<label>英文描述 <textarea name="description_en" maxlength="1000">${esc(l?.description_en ?? "")}</textarea></label>` +
+    `<label>排序 <input type="number" name="sort_order" value="${l?.sort_order ?? 99}" required></label>` +
+    (l?.image_key
+      ? `<p class="muted">当前图片：<a href="/assets/${esc(l.image_key)}" target="_blank" rel="noreferrer">${esc(l.image_key)}</a><br><img src="/assets/${esc(l.image_key)}" alt="${esc(l.name)}" style="max-width:160px;max-height:120px;border-radius:8px"></p>` +
+        `<label><input type="checkbox" name="clear_image"> 清除当前图片</label>`
+      : "") +
+    `<label>产品线图片（PNG / JPEG / WebP，不超过 5 MB；不选则保持当前图片） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>`;
+  const lineRows = lines
+    .map((l) => {
+      const count = products.filter((p) => p.line_id === l.line_id).length;
+      return (
+        `<details class="line"><summary data-line-summary="${esc(l.line_id)}">${esc(l.name)} · ${count} 款商品 · 排序 ${l.sort_order}</summary>` +
+        `<form class="admin" data-line-form="${esc(l.line_id)}" data-line-count="${count}">` +
+        lineFormFields(l) +
+        `<div class="btn-row"><button class="btn" type="submit">保存</button>` +
+        `<button class="btn danger" type="button" data-line-delete="${esc(l.line_id)}" data-line-name="${esc(l.name)}">删除产品线</button></div>` +
+        `<div class="ok" data-line-ok></div><div class="error" data-line-error role="alert"></div></form></details>`
+      );
+    })
+    .join("");
+  const linesSection =
+    `<h3>产品线</h3>` +
+    `<p class="muted">产品线是商品上面的一层：菜单页和点单页按产品线分段，段头显示名称、描述和图片。没有上架商品的产品线不会出现在顾客页面上；删除产品线不会删商品，线下商品会变成不属于任何产品线。</p>` +
+    (lines.length === 0 ? `<p class="muted">还没有产品线，先在下面新建一条，再把商品挂上去。</p>` : lineRows) +
+    `<details class="line"><summary>＋ 新增产品线</summary>` +
+    `<form class="admin" id="add-line-form">` +
+    lineFormFields(null) +
+    `<div class="btn-row"><button class="btn" type="submit">创建产品线</button></div>` +
+    `<div class="ok" data-line-ok></div><div class="error" data-line-error role="alert"></div></form></details>` +
+    `<h3>商品</h3>`;
   const rows = products
     .map((p) => {
       const groups = (() => {
@@ -435,7 +488,7 @@ export function renderAdminMenu(
       })();
       const groupSummary = groups.map((g) => `${g.name}（${g.options.length} 项）`).join("、");
       return (
-        `<details class="product"><summary>${esc(p.name)} · ${esc(formatAmount(p.price_amount, ctx.config.currencyUnit, ctx.config.minorUnit))} · ${p.listed === 0 ? "已下架" : p.available === 1 ? "在售" : "售罄"}</summary>` +
+        `<details class="product"><summary>${esc(p.name)} · ${esc(formatAmount(p.price_amount, ctx.config.currencyUnit, ctx.config.minorUnit))} · ${p.listed === 0 ? "已下架" : p.available === 1 ? "在售" : "售罄"}${p.line_id && lineById.has(p.line_id) ? ` · ${esc(lineById.get(p.line_id)?.name ?? "")}` : ""}</summary>` +
         `<form class="admin" data-product-form="${esc(p.product_id)}">` +
         `<label>品名 <input type="text" name="name" value="${esc(p.name)}" required maxlength="100"></label>` +
         `<label>英文名 <input type="text" name="name_en" value="${esc(p.name_en ?? "")}" maxlength="100"></label>` +
@@ -444,8 +497,7 @@ export function renderAdminMenu(
           ? `<p class="muted">当前图片：<a href="/assets/${esc(p.image_key)}" target="_blank" rel="noreferrer">${esc(p.image_key)}</a><br><img src="/assets/${esc(p.image_key)}" alt="${esc(p.name)}" style="max-width:120px;max-height:120px;border-radius:8px"></p>`
           : "") +
         `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB；不选则保持当前图片） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
-        `<label>系列 <input type="text" name="series" value="${esc(p.series ?? "")}" maxlength="50"></label>` +
-        `<label>分类 <input type="text" name="category" value="${esc(p.category ?? "")}" maxlength="50"></label>` +
+        lineSelect(p.line_id && lineById.has(p.line_id) ? p.line_id : null) +
         `<label>徽章 <input type="text" name="badge" value="${esc(p.badge ?? "")}" maxlength="50"></label>` +
         `<label>风味标签（逗号分隔） <input type="text" name="tags" value="${esc((() => { try { return (JSON.parse(p.tags) as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
         `<label>描述 <input type="text" name="description" value="${esc(p.description ?? "")}" maxlength="200"></label>` +
@@ -513,11 +565,86 @@ export function renderAdminMenu(
     "    })",
     "    .catch(function(){err.textContent='图片上传网络异常，请重试。';});",
     "});",
+    // Product lines (0007): save in place with a persistent
+    // "✓ 已保存" (no reload — the settings-page lesson), buttons in
+    // the form disabled while a request is in flight (the M2.1.4
+    // race guard), and the product forms' line dropdowns updated so
+    // a just-created/renamed line is selectable without a reload.
+    "function setLineButtons(f,dis){var bs=f.querySelectorAll('button');for(var i=0;i<bs.length;i++){bs[i].disabled=dis;}}",
+    "function syncLineOptions(lineId,name){",
+    "  var selects=document.querySelectorAll('select[name=line_id]');",
+    "  for(var i=0;i<selects.length;i++){",
+    "    var found=null;",
+    "    for(var j=0;j<selects[i].options.length;j++){if(selects[i].options[j].value===lineId){found=selects[i].options[j];break;}}",
+    "    if(found){found.textContent=name;}",
+    "    else{var opt=document.createElement('option');opt.value=lineId;opt.textContent=name;selects[i].appendChild(opt);}",
+    "  }",
+    "}",
+    "document.addEventListener('submit',function(ev){",
+    "  var f=ev.target;",
+    "  if(!f.hasAttribute('data-line-form')&&f.id!=='add-line-form'){return;}",
+    "  ev.preventDefault();",
+    "  var err=f.querySelector('[data-line-error]');",
+    "  var ok=f.querySelector('[data-line-ok]');",
+    "  err.textContent='';ok.textContent='';",
+    "  var fd=new FormData(f);",
+    "  var lineId=f.getAttribute('data-line-form')||String(fd.get('line_id')||'').trim();",
+    "  var body={line_id:lineId,name:String(fd.get('name')||'').trim(),name_en:String(fd.get('name_en')||''),description:String(fd.get('description')||''),description_en:String(fd.get('description_en')||''),sort_order:parseInt(String(fd.get('sort_order')||'0'),10)};",
+    "  if(fd.get('clear_image')){body.clear_image=true;}",
+    "  function sendLine(){",
+    "    post('/api/admin/product-lines',body).then(function(out){",
+    "      setLineButtons(f,false);",
+    "      if(out.status===200||out.status===201){",
+    "        ok.textContent='✓ 已保存';",
+    "        syncLineOptions(out.data.line_id,out.data.name);",
+    "        var summary=document.querySelector('[data-line-summary=\"'+out.data.line_id+'\"]');",
+    "        if(summary){summary.textContent=out.data.name+' · '+(f.getAttribute('data-line-count')||'0')+' 款商品 · 排序 '+out.data.sort_order;}",
+    "        if(f.id==='add-line-form'){f.setAttribute('data-line-form',out.data.line_id);f.removeAttribute('id');var idInput=f.querySelector('input[name=line_id]');if(idInput){idInput.disabled=true;}}",
+    "        return;",
+    "      }",
+    "      err.textContent=(out.data&&out.data.message)||'保存失败，请检查字段。';",
+    "    }).catch(function(){setLineButtons(f,false);err.textContent='网络异常，请重试。';});",
+    "  }",
+    "  setLineButtons(f,true);",
+    "  var fileInput=f.querySelector('input[name=image_file]');",
+    "  var file=fileInput&&fileInput.files&&fileInput.files[0];",
+    "  if(!file){sendLine();return;}",
+    "  var uf=new FormData();uf.append('file',file);",
+    "  fetch('/api/admin/upload-image',{method:'POST',credentials:'same-origin',headers:{'x-csrf-token':csrf},body:uf})",
+    "    .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
+    "    .then(function(out){",
+    "      if(out.status!==200){setLineButtons(f,false);err.textContent=(out.data&&out.data.message)||'图片上传失败';return;}",
+    "      body.image_key=out.data.image_key;sendLine();",
+    "    })",
+    "    .catch(function(){setLineButtons(f,false);err.textContent='图片上传网络异常，请重试。';});",
+    "});",
+    "document.addEventListener('click',function(ev){",
+    "  var t=ev.target;",
+    "  if(!t.hasAttribute('data-line-delete')){return;}",
+    "  var lineId=t.getAttribute('data-line-delete');",
+    "  var name=t.getAttribute('data-line-name')||lineId;",
+    "  if(!confirm('删除产品线「'+name+'」？线下商品不会被删除，会变成不属于任何产品线。')){return;}",
+    "  var f=t.closest('form');",
+    "  var err=f.querySelector('[data-line-error]');",
+    "  setLineButtons(f,true);",
+    "  post('/api/admin/product-lines/'+lineId+'/delete',{})",
+    "    .then(function(out){",
+    "      if(out.status===200){",
+    "        var details=t.closest('details');if(details){details.remove();}",
+    "        var selects=document.querySelectorAll('select[name=line_id]');",
+    "        for(var i=0;i<selects.length;i++){for(var j=selects[i].options.length-1;j>=0;j--){if(selects[i].options[j].value===lineId){selects[i].remove(j);}}}",
+    "        return;",
+    "      }",
+    "      setLineButtons(f,false);err.textContent=(out.data&&out.data.message)||'删除失败。';",
+    "    })",
+    "    .catch(function(){setLineButtons(f,false);err.textContent='网络异常，请重试。';});",
+    "});",
     "})();",
   ].join("\n");
   const body =
     `<h2>菜单</h2>` +
     `<p class="muted">售罄开关立即生效（点单页置灰、下单拒绝）；下架后商品不在点单页出现，可随时上架恢复；改价只影响之后的新单，已下单按快照结算。选项组目前以 JSON 编辑，图形化编辑器以后再做。</p>` +
+    linesSection +
     rows +
     `<details class="product"><summary>＋ 新增商品</summary>` +
     `<form class="admin" id="add-form">` +
@@ -526,8 +653,7 @@ export function renderAdminMenu(
     `<label>英文名 <input type="text" name="name_en" maxlength="100"></label>` +
     `<label>价格（分） <input type="number" name="price_amount" min="0" required></label>` +
     `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
-    `<label>系列 <input type="text" name="series" maxlength="50"></label>` +
-    `<label>分类 <input type="text" name="category" maxlength="50"></label>` +
+    lineSelect(null) +
     `<label>徽章 <input type="text" name="badge" maxlength="50"></label>` +
     `<label>风味标签（逗号分隔） <input type="text" name="tags" maxlength="200"></label>` +
     `<label>描述 <input type="text" name="description" maxlength="200"></label>` +

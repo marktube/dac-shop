@@ -30,6 +30,7 @@ export interface DoctorOptions {
 export const CORE_TABLES = [
   "settings",
   "products",
+  "product_lines",
   "orders",
   "order_items",
   "order_events",

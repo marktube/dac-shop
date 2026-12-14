@@ -11,6 +11,10 @@ export interface SeedMenuFile {
     id: string;
     name: string;
     name_en?: string;
+    /** Product-line description (0007), shown under the section
+     *  heading. Optional — absent means no description paragraph. */
+    description?: string;
+    description_en?: string;
     sort: number;
     products: {
       id: string;
@@ -52,6 +56,32 @@ export interface SeedBrandFile {
   team?: SeedTeamMember[];
 }
 
+/** One product line from a seed menu file (0007): the series entry
+ *  itself, reshaped to the product_lines row. */
+export interface SeedProductLine {
+  line_id: string;
+  name: string;
+  name_en: string | null;
+  description: string | null;
+  description_en: string | null;
+  /** Seed files carry no line image; /admin uploads one later. */
+  image_key: string | null;
+  sort_order: number;
+}
+
+/** The product lines a seed menu file defines, in display order. */
+export function productLinesFromSeedMenu(menu: SeedMenuFile): SeedProductLine[] {
+  return menu.series.map((series) => ({
+    line_id: series.id,
+    name: series.name,
+    name_en: series.name_en ?? null,
+    description: series.description ?? null,
+    description_en: series.description_en ?? null,
+    image_key: null,
+    sort_order: series.sort,
+  }));
+}
+
 export interface SeedProduct {
   product_id: string;
   name: string;
@@ -59,6 +89,8 @@ export interface SeedProduct {
   price_amount: number;
   category: string;
   series: string;
+  /** Owning product line (= the series id, 0007). */
+  line_id: string;
   badge: string | null;
   badge_en: string | null;
   tags: string[];
@@ -83,6 +115,7 @@ export function productsFromSeedMenu(menu: SeedMenuFile): SeedProduct[] {
         price_amount: p.price_amount,
         category: series.id,
         series: series.name,
+        line_id: series.id,
         badge: p.badge ?? null,
         badge_en: p.badge_en ?? null,
         tags: p.tags ?? [],
@@ -206,6 +239,7 @@ export function seedSql(
     settings["menu.series_en"] = JSON.stringify(seriesEn);
   }
   const products = productsFromSeedMenu(menu);
+  const productLines = productLinesFromSeedMenu(menu);
   const lines = [
     "-- dac-shop seed data — GENERATED, do not hand-edit.",
     `-- Source: ${sourceLabel}.`,
@@ -219,9 +253,32 @@ export function seedSql(
     );
   }
   lines.push("");
+  // Product lines first (0007): products.line_id references them.
+  // The upsert deliberately does not touch image_key, so re-applying
+  // the seed never wipes a line image uploaded in /admin.
+  for (const l of productLines) {
+    lines.push(
+      `INSERT INTO product_lines (line_id, name, name_en, description, description_en, image_key, sort_order, created_at, updated_at) VALUES (` +
+        [
+          sqlStr(l.line_id),
+          sqlStr(l.name),
+          sqlNull(l.name_en),
+          sqlNull(l.description),
+          sqlNull(l.description_en),
+          "NULL",
+          l.sort_order,
+          nowMs,
+          nowMs,
+        ].join(", ") +
+        `) ON CONFLICT(line_id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, ` +
+        `description = excluded.description, description_en = excluded.description_en, ` +
+        `sort_order = excluded.sort_order, updated_at = excluded.updated_at;`,
+    );
+  }
+  lines.push("");
   for (const p of products) {
     lines.push(
-      `INSERT INTO products (product_id, name, name_en, price_amount, category, series, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order, updated_at) VALUES (` +
+      `INSERT INTO products (product_id, name, name_en, price_amount, category, series, line_id, badge, tags, description, description_en, tags_en, badge_en, option_groups, image_key, available, sort_order, updated_at) VALUES (` +
         [
           sqlStr(p.product_id),
           sqlStr(p.name),
@@ -229,6 +286,7 @@ export function seedSql(
           p.price_amount,
           sqlStr(p.category),
           sqlStr(p.series),
+          sqlStr(p.line_id),
           sqlNull(p.badge),
           sqlStr(JSON.stringify(p.tags)),
           sqlNull(p.description),
@@ -242,7 +300,7 @@ export function seedSql(
           nowMs,
         ].join(", ") +
         `) ON CONFLICT(product_id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, ` +
-        `price_amount = excluded.price_amount, category = excluded.category, series = excluded.series, ` +
+        `price_amount = excluded.price_amount, category = excluded.category, series = excluded.series, line_id = excluded.line_id, ` +
         `badge = excluded.badge, tags = excluded.tags, description = excluded.description, ` +
         `description_en = excluded.description_en, tags_en = excluded.tags_en, badge_en = excluded.badge_en, ` +
         `option_groups = excluded.option_groups, image_key = excluded.image_key, ` +

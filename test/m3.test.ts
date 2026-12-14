@@ -12,7 +12,7 @@ import {
   hashSessionToken,
   verifyPassphrase,
 } from "../adapters/web/auth.ts";
-import { productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
+import { productLinesFromSeedMenu, productsFromSeedMenu, settingsFromSeedBrand } from "../adapters/web/seed.ts";
 import { liveDb } from "./helpers.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -38,6 +38,7 @@ function seedDb(): MemoryShopDb {
     price_amount: p.price_amount,
     category: p.category,
     series: p.series,
+    line_id: p.line_id,
     badge: p.badge,
     tags: JSON.stringify(p.tags),
     description: p.description,
@@ -50,7 +51,7 @@ function seedDb(): MemoryShopDb {
     listed: 1,
     sort_order: p.sort_order,
   }));
-  return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products });
+  return new MemoryShopDb({ settings: settingsFromSeedBrand(brand), products, productLines: productLinesFromSeedMenu(menu) });
 }
 
 function req(

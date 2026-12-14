@@ -15,7 +15,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 
 function env() {
   const db = new DatabaseSync(":memory:");
-  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql"]) {
+  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql", "0007_product_lines.sql"]) {
     db.exec(readFileSync(`${ROOT}migrations/${m}`, "utf8"));
   }
   db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));

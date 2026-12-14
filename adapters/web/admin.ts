@@ -44,6 +44,8 @@ import {
   shopDateString,
   type OrderRow,
   type ProductInput,
+  type ProductLineInput,
+  type ProductLineRow,
   type ProductRow,
   type SessionRow,
   type ShopDb,
@@ -336,12 +338,14 @@ export async function handleAdminRequest(
     // area redirect above already sent those sessions home.
     if (method === "GET" && path === "/manager") {
       const products = await db.listProducts();
-      return htmlResponse(renderAdminMenu(pageContext(config, authed, env, "/manager"), products));
+      const lines = await db.listProductLines();
+      return htmlResponse(renderAdminMenu(pageContext(config, authed, env, "/manager"), products, lines));
     }
     if (method === "GET" && path === "/admin/menu") {
       if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有菜单管理权限`), 403);
       const products = await db.listProducts();
-      return htmlResponse(renderAdminMenu(ctx, products));
+      const lines = await db.listProductLines();
+      return htmlResponse(renderAdminMenu(ctx, products, lines));
     }
     if (method === "GET" && path === "/admin/settings") {
       if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有设置权限`), 403);
@@ -719,6 +723,22 @@ async function handleAdminApi(
     return jsonResponse({ ok: true });
   }
 
+  // Product lines (0007): same owner + manager permission as products.
+  // POST /api/admin/product-lines creates or updates (line_id in the
+  // body); POST /api/admin/product-lines/:line_id/delete deletes the
+  // line and ungroups its products.
+  if (path === "/api/admin/product-lines") {
+    if (!canMenu) return menuForbidden;
+    return handleProductLineUpsert(db, b, nowMs);
+  }
+  const lineDeleteMatch = /^\/api\/admin\/product-lines\/([A-Za-z0-9_-]+)\/delete$/i.exec(path);
+  if (lineDeleteMatch) {
+    if (!canMenu) return menuForbidden;
+    const deleted = await db.deleteProductLine(lineDeleteMatch[1] as string, nowMs);
+    if (!deleted) return errorJson("LINE_NOT_FOUND", "产品线不存在", 404);
+    return jsonResponse({ ok: true });
+  }
+
   if (path === "/api/admin/products" || /^\/api\/admin\/products\/([A-Za-z0-9_-]+)$/i.test(path)) {
     if (!canMenu) return menuForbidden;
     return handleProductUpsert(path, db, b, nowMs);
@@ -795,6 +815,10 @@ function productInputFromBody(
   productId: string,
   existingImageKey: string | null,
   existingListed: number,
+  // The product line this product belongs to, resolved server-side
+  // from body.line_id (0007). category/series are a denormalized
+  // cache of it — derived here, never trusted from the client.
+  line: ProductLineRow | null,
   // English copy the admin form has no fields for: an edit preserves
   // the stored values (null / [] when creating), so saving a product
   // never wipes its English description/tags/badge.
@@ -817,8 +841,8 @@ function productInputFromBody(
     // nulls live in ProductInput (the DB row shape), not here.
     name_en: typeof body.name_en === "string" && body.name_en !== "" ? body.name_en : undefined,
     price_amount: body.price_amount,
-    category: typeof body.category === "string" && body.category !== "" ? body.category : undefined,
-    series: typeof body.series === "string" && body.series !== "" ? body.series : undefined,
+    category: line ? line.line_id : undefined,
+    series: line ? line.name : undefined,
     badge: typeof body.badge === "string" && body.badge !== "" ? body.badge : undefined,
     tags,
     description:
@@ -853,6 +877,7 @@ function productInputFromBody(
     price_amount: product.price_amount as number,
     category: product.category ?? null,
     series: product.series ?? null,
+    line_id: line ? line.line_id : null,
     badge: product.badge ?? null,
     badge_en:
       typeof body.badge_en === "string" && body.badge_en !== ""
@@ -883,6 +908,7 @@ async function handleProductUpsert(
   let productId: string;
   let existingImageKey: string | null = null;
   let existingListed = 1;
+  let existingLineId: string | null = null;
   let existingDescriptionEn: string | null = null;
   let existingTagsEn: string[] = [];
   let existingBadgeEn: string | null = null;
@@ -895,6 +921,7 @@ async function handleProductUpsert(
     if (!existing) return errorJson("PRODUCT_NOT_FOUND", "商品不存在", 404);
     existingImageKey = existing.image_key;
     existingListed = existing.listed;
+    existingLineId = existing.line_id;
     existingDescriptionEn = existing.description_en;
     try {
       existingTagsEn = existing.tags_en ? (JSON.parse(existing.tags_en) as string[]) : [];
@@ -912,6 +939,18 @@ async function handleProductUpsert(
     }
     productId = b.product_id;
   }
+  // Resolve the product line (0007). body.line_id absent preserves
+  // the current assignment (partial API updates must not ungroup);
+  // null / "" means ungrouped; a string must name an existing line.
+  let line: ProductLineRow | null = null;
+  const rawLineId = "line_id" in b ? b.line_id : existingLineId;
+  if (rawLineId !== null && rawLineId !== undefined && rawLineId !== "") {
+    if (typeof rawLineId !== "string") {
+      return errorJson("INVALID_REQUEST", "line_id 必须是字符串或 null", 400);
+    }
+    line = (await db.listProductLines()).find((l) => l.line_id === rawLineId) ?? null;
+    if (!line) return errorJson("INVALID_PRODUCT", "产品线不存在，请刷新页面后重试", 400);
+  }
   let product: ProductInput;
   try {
     product = productInputFromBody(
@@ -919,6 +958,7 @@ async function handleProductUpsert(
       productId,
       existingImageKey,
       existingListed,
+      line,
       existingDescriptionEn,
       existingTagsEn,
       existingBadgeEn,
@@ -935,8 +975,83 @@ async function handleProductUpsert(
       price_amount: row.price_amount,
       available: row.available,
       listed: row.listed,
+      line_id: row.line_id,
     },
     updateMatch ? 200 : 201,
+  );
+}
+
+/** POST /api/admin/product-lines (0007): create or update a product
+ *  line. line_id is the slug (same pattern as product_id); an
+ *  existing line_id updates that line. image_key follows the product
+ *  rule (absent/empty keeps the current image); clear_image: true
+ *  removes it. Renaming a line refreshes the series cache on its
+ *  products (db layer). */
+async function handleProductLineUpsert(
+  db: ShopDb,
+  b: Record<string, unknown>,
+  nowMs: number,
+): Promise<Response> {
+  if (typeof b.line_id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(b.line_id)) {
+    return errorJson(
+      "INVALID_REQUEST",
+      "line_id 只能是小写字母、数字与连字符，且以字母或数字开头",
+      400,
+    );
+  }
+  const lineId = b.line_id;
+  const existing = (await db.listProductLines()).find((l) => l.line_id === lineId) ?? null;
+  const text = (
+    key: string,
+    maxLength: number,
+  ): { value: string | null } | { error: string } => {
+    const raw = b[key];
+    if (raw === undefined || raw === null) return { value: null };
+    if (typeof raw !== "string") return { error: `${key} 必须是字符串` };
+    const trimmed = raw.trim();
+    if (trimmed.length > maxLength) return { error: `${key} 最多 ${maxLength} 个字符` };
+    return { value: trimmed === "" ? null : trimmed };
+  };
+  const name = text("name", 100);
+  if ("error" in name) return errorJson("INVALID_REQUEST", name.error, 400);
+  if (!name.value) return errorJson("INVALID_REQUEST", "产品线名称不能为空", 400);
+  const nameEn = text("name_en", 100);
+  if ("error" in nameEn) return errorJson("INVALID_REQUEST", nameEn.error, 400);
+  const description = text("description", 1000);
+  if ("error" in description) return errorJson("INVALID_REQUEST", description.error, 400);
+  const descriptionEn = text("description_en", 1000);
+  if ("error" in descriptionEn) return errorJson("INVALID_REQUEST", descriptionEn.error, 400);
+  let imageKey: string | null;
+  try {
+    imageKey = b.clear_image === true ? null : imageKeyFromBody(b, existing?.image_key ?? null);
+  } catch (e) {
+    if (e instanceof MenuError) return errorJson("INVALID_PRODUCT", e.message, 400);
+    throw e;
+  }
+  const sortOrder = Number.isInteger(b.sort_order)
+    ? (b.sort_order as number)
+    : (existing?.sort_order ?? 0);
+  const input: ProductLineInput = {
+    line_id: lineId,
+    name: name.value,
+    name_en: nameEn.value,
+    description: description.value,
+    description_en: descriptionEn.value,
+    image_key: imageKey,
+    sort_order: sortOrder,
+  };
+  const row = await db.upsertProductLine(input, nowMs);
+  return jsonResponse(
+    {
+      line_id: row.line_id,
+      name: row.name,
+      name_en: row.name_en,
+      description: row.description,
+      description_en: row.description_en,
+      image_key: row.image_key,
+      sort_order: row.sort_order,
+    },
+    existing ? 200 : 201,
   );
 }
 

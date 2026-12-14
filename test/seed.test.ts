@@ -14,20 +14,22 @@ function freshDb(): DatabaseSync {
   db.exec(readFileSync(`${ROOT}migrations/0003_m2_3_i18n.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0004_m6_ai.sql`, "utf8"));
   db.exec(readFileSync(`${ROOT}migrations/0005_m8_listed.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0006_manager_role.sql`, "utf8"));
+  db.exec(readFileSync(`${ROOT}migrations/0007_product_lines.sql`, "utf8"));
   return db;
 }
 
-test("seed: migrations 0001+0002+0003+0004 build 16 tables with the M2/M2.3 columns", () => {
+test("seed: migrations 0001-0007 build 17 tables with the M2/M2.3 columns", () => {
   const db = freshDb();
   const tables = db
     .prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     )
     .all() as { name: string }[];
-  assert.equal(tables.length, 16);
+  assert.equal(tables.length, 17);
   const cols = (table: string): string[] =>
     (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
-  for (const col of ["name_en", "badge", "tags", "description", "description_en", "tags_en", "badge_en"]) {
+  for (const col of ["name_en", "badge", "tags", "description", "description_en", "tags_en", "badge_en", "line_id"]) {
     assert.ok(cols("products").includes(col), `products missing ${col}`);
   }
   assert.ok(cols("order_items").includes("note"), "order_items missing note");

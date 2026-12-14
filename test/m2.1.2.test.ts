@@ -143,6 +143,7 @@ test("menu script runs after <body>", () => {
     price_amount: 1700,
     category: null,
     series: null,
+    line_id: null,
     badge: null,
     tags: "[]",
     tags_en: "[]",

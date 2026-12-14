@@ -5,7 +5,7 @@
 // never shows a customer name or contact details (§6.1 — items/status
 // only; the pickup number is display-only, never a credential).
 
-import type { OrderRow, ProductRow } from "./db.ts";
+import type { OrderRow, ProductLineRow, ProductRow } from "./db.ts";
 import type { ShopConfig } from "./config.ts";
 import { formatAmount, FULFILLMENT_MODE_LABELS, FULFILLMENT_MODE_LABELS_EN } from "./config.ts";
 import { toggleHref, ui, type Lang } from "./i18n.ts";
@@ -46,6 +46,8 @@ export interface DisplayProduct {
   price_amount: number;
   category: string | null;
   series: string | null;
+  /** Owning product line (0007); null = ungrouped. */
+  line_id: string | null;
   badge: string | null;
   badge_en: string | null;
   tags: string[];
@@ -77,6 +79,7 @@ export function displayProducts(rows: readonly ProductRow[]): DisplayProduct[] {
     price_amount: r.price_amount,
     category: r.category,
     series: r.series,
+    line_id: r.line_id ?? null,
     badge: r.badge,
     badge_en: r.badge_en,
     tags: safeJsonArray<string[]>(r.tags, []),
@@ -90,19 +93,79 @@ export function displayProducts(rows: readonly ProductRow[]): DisplayProduct[] {
   }));
 }
 
-/** Groups products by series, preserving first-seen series order. */
-export function groupBySeries(products: readonly DisplayProduct[]): { series: string; products: DisplayProduct[] }[] {
-  const groups: { series: string; products: DisplayProduct[] }[] = [];
-  for (const p of products) {
-    const name = p.series ?? "";
-    let group = groups.find((g) => g.series === name);
-    if (!group) {
-      group = { series: name, products: [] };
-      groups.push(group);
-    }
-    group.products.push(p);
+/** A product line as rendered (0007) — the DB row is already
+ *  render-ready (plain strings, no JSON columns). */
+export type DisplayProductLine = ProductLineRow;
+
+/** One menu section: a product line and its products, or (line null)
+ *  the final section of ungrouped products. */
+export interface MenuSection {
+  line: DisplayProductLine | null;
+  products: DisplayProduct[];
+}
+
+/**
+ * Groups products into product-line sections (0007): lines in
+ * sort_order (tie-break line_id), products within a section in
+ * sort_order (tie-break product_id). A line with no products in the
+ * given list produces no section — callers pass listed products only,
+ * so an empty (or fully delisted) line is invisible to customers.
+ * Ungrouped products (line_id null, or pointing at a line that no
+ * longer exists) form one final section with line = null.
+ */
+export function groupByLine(
+  products: readonly DisplayProduct[],
+  lines: readonly DisplayProductLine[],
+): MenuSection[] {
+  const bySort = (a: DisplayProduct, b: DisplayProduct): number =>
+    a.sort_order - b.sort_order || a.product_id.localeCompare(b.product_id);
+  const known = new Map(lines.map((l) => [l.line_id, l]));
+  const sections: MenuSection[] = [];
+  const sortedLines = [...lines].sort(
+    (a, b) => a.sort_order - b.sort_order || a.line_id.localeCompare(b.line_id),
+  );
+  for (const line of sortedLines) {
+    const inLine = products.filter((p) => p.line_id === line.line_id).sort(bySort);
+    if (inLine.length > 0) sections.push({ line, products: inLine });
   }
-  return groups;
+  const ungrouped = products
+    .filter((p) => p.line_id === null || !known.has(p.line_id))
+    .sort(bySort);
+  if (ungrouped.length > 0) sections.push({ line: null, products: ungrouped });
+  return sections;
+}
+
+/** Section header for one menu section: line name, description and
+ *  banner image when set. English name falls back line.name_en ->
+ *  the legacy menu.series_en setting -> the Chinese name, so a
+ *  deployment that has not re-applied its seed keeps its English
+ *  headings. The ungrouped section gets a plain header only when
+ *  line sections also exist (otherwise the page title already says
+ *  it is the menu). */
+function sectionHeaderHtml(
+  config: ShopConfig,
+  section: MenuSection,
+  lang: Lang,
+  hasLineSections: boolean,
+): string {
+  const t = ui(lang);
+  const line = section.line;
+  if (!line) {
+    return hasLineSections ? `<h2 class="series">${esc(t.otherProducts)}</h2>` : "";
+  }
+  const name =
+    lang === "en"
+      ? (line.name_en ?? config.seriesNamesEn[line.line_id] ?? line.name)
+      : line.name;
+  const description =
+    lang === "en" ? (line.description_en ?? line.description) : line.description;
+  return (
+    `<h2 class="series">${esc(name)}</h2>` +
+    (description ? `<p class="line-desc">${esc(description)}</p>` : "") +
+    (line.image_key
+      ? `<img class="line-img" src="/assets/${esc(line.image_key)}" alt="${esc(name)}" loading="lazy">`
+      : "")
+  );
 }
 
 export const ORDER_STATUS_LABELS: Readonly<Record<string, string>> = {
@@ -138,6 +201,8 @@ const CSS = [
   "header.hero .story,.meta{margin:6px 0 0;color:#777;font-size:13px}",
   "main{max-width:640px;margin:0 auto;padding:12px 12px 120px}",
   "h2.series{margin:22px 4px 8px;font-size:17px;border-left:4px solid #c89b6a;padding-left:8px}",
+  ".line-desc{margin:2px 4px 8px;color:#666;font-size:13px;line-height:1.6}",
+  ".line-img{width:100%;height:180px;object-fit:cover;border-radius:12px;display:block;margin:4px 0 10px}",
   ".card{background:#fff;border:1px solid #eadfce;border-radius:12px;padding:14px;margin:10px 0}",
   ".card.soldout{opacity:.55}",
   ".card img.product-img{width:100%;border-radius:10px;display:block;margin-bottom:8px}",
@@ -358,16 +423,17 @@ function teamHtml(config: ShopConfig, lang: Lang): string {
 
 /** Compact read-only menu rows for the showcase menu view (M2.3):
  *  name, image, price, description — no options, no qty, no ordering. */
-function menuDisplayHtml(config: ShopConfig, products: readonly DisplayProduct[], lang: Lang): string {
+function menuDisplayHtml(
+  config: ShopConfig,
+  products: readonly DisplayProduct[],
+  lines: readonly DisplayProductLine[],
+  lang: Lang,
+): string {
   const t = ui(lang);
-  const groups = groupBySeries(products);
-  return groups
+  const sections = groupByLine(products, lines);
+  const hasLineSections = sections.some((sec) => sec.line !== null);
+  return sections
     .map((g) => {
-      const first = g.products[0];
-      const seriesName =
-        lang === "en" && first && config.seriesNamesEn[first.category ?? ""]
-          ? (config.seriesNamesEn[first.category ?? ""] as string)
-          : g.series || t.menuFallback;
       const rows = g.products
         .map((p) => {
           const soldOut = p.available === 0;
@@ -394,7 +460,7 @@ function menuDisplayHtml(config: ShopConfig, products: readonly DisplayProduct[]
           );
         })
         .join("");
-      return `<h2 class="series">${esc(seriesName)}</h2>${rows}`;
+      return `${sectionHeaderHtml(config, g, lang, hasLineSections)}${rows}`;
     })
     .join("");
 }
@@ -456,7 +522,7 @@ function showcaseScriptHtml(): string {
 export function renderShowcasePage(
   config: ShopConfig,
   products: readonly DisplayProduct[],
-  opts: { lang?: Lang; view?: ShowcaseView },
+  opts: { lang?: Lang; view?: ShowcaseView; lines?: readonly DisplayProductLine[] },
 ): string {
   const lang: Lang = opts.lang ?? "zh";
   const view: ShowcaseView = opts.view ?? "intro";
@@ -531,7 +597,7 @@ export function renderShowcasePage(
     `<div class="view-panel"><div class="inner"><h2>${esc(t.navMenu)}</h2>` +
     (products.length === 0
       ? `<p class="center muted">${esc(t.menuPreparing)}</p>`
-      : menuDisplayHtml(config, products, lang)) +
+      : menuDisplayHtml(config, products, opts.lines ?? [], lang)) +
     `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
     `</div></div></section>`;
   const magicView =
@@ -738,11 +804,12 @@ function turnstileScriptHtml(): string {
 export function renderOrderPage(
   config: ShopConfig,
   products: readonly DisplayProduct[],
-  opts: { lang?: Lang },
+  opts: { lang?: Lang; lines?: readonly DisplayProductLine[] },
 ): string {
   const lang: Lang = opts.lang ?? "zh";
   const t = ui(lang);
-  const groups = groupBySeries(products);
+  const sectionsList = groupByLine(products, opts.lines ?? []);
+  const hasLineSections = sectionsList.some((sec) => sec.line !== null);
   const menuJson = JSON.stringify(
     Object.fromEntries(
       products.map((p) => [p.product_id, { name: p.name, name_en: p.name_en, price_amount: p.price_amount }]),
@@ -758,18 +825,12 @@ export function renderOrderPage(
         `<label><input type="radio" name="fulfillment_mode" value="${esc(mode)}"${i === 0 ? " checked" : ""}> ${esc(modeLabel(mode))}</label>`,
     )
     .join("");
-  const sections = groups
-    .map((g) => {
-      const first = g.products[0];
-      const seriesName =
-        lang === "en" && first && config.seriesNamesEn[first.category ?? ""]
-          ? (config.seriesNamesEn[first.category ?? ""] as string)
-          : g.series || t.menuFallback;
-      return (
-        `<h2 class="series">${esc(seriesName)}</h2>` +
-        g.products.map((p) => productCardHtml(config, p, lang)).join("")
-      );
-    })
+  const sections = sectionsList
+    .map(
+      (g) =>
+        sectionHeaderHtml(config, g, lang, hasLineSections) +
+        g.products.map((p) => productCardHtml(config, p, lang)).join(""),
+    )
     .join("");
   const brandName = lang === "en" && config.brandNameEn ? config.brandNameEn : config.brandName;
   const body =
