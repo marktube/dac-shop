@@ -297,6 +297,11 @@ const CSS = [
   ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-copy .meta{font-size:13px;opacity:1;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-cta{display:inline-block;background:#8a5a2b;color:#fff;padding:11px 22px;border-radius:22px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
+  // padding-top here (84px, 112px on mobile below) is only the no-JS
+  // fallback: the showcase script measures the real header height and
+  // overrides it inline (see showcaseScriptHtml) — a fixed guess
+  // clipped the English "Menu" heading under the taller wrapped
+  // mobile header (2026-12-14).
   ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
   ".view-panel .inner{max-width:640px;margin:0 auto}",
   ".view-panel h2{margin:0 0 12px;font-size:20px}",
@@ -489,15 +494,34 @@ function magicHtml(config: ShopConfig, lang: Lang): string {
  *  the stage swaps views in place — no scroll, no reload. The hero +
  *  intro view is the server-rendered default, so with JS off the page
  *  still shows it (team/menu stay hidden). The language toggle href is
- *  kept in sync with the active view. */
+ *  kept in sync with the active view.
+ *
+ *  Panel offset (2026-12-14): .showcase-header is absolutely
+ *  positioned over the full-screen .view-panel scroll containers, so
+ *  each panel needs padding-top at least the header's height or its
+ *  heading slides under the solid header background. The CSS values
+ *  (84px / 112px on mobile) are only a no-JS fallback guess — on
+ *  mobile English the header wraps taller (brand two lines + nav row
+ *  + Order/中文 row ≈150px) and the "Menu" heading was clipped. Any
+ *  fixed number breaks again with a longer brand name or another
+ *  language, so measure the real header height instead: immediately,
+ *  on resize, on load (font swap can rewrap the header), and after
+ *  every view switch. The intro hero is untouched — hero-copy is
+ *  positioned independently and the panels are hidden there. */
 function showcaseScriptHtml(): string {
   const js = [
     "(function(){",
     "var header=document.querySelector('.showcase-header');",
     "var buttons=document.querySelectorAll('[data-view-btn]');",
     "var views=document.querySelectorAll('.showcase-view');",
+    "var panels=document.querySelectorAll('.view-panel');",
     "var langToggle=document.getElementById('lang-toggle');",
     "var langBase=langToggle?langToggle.getAttribute('data-lang-base'):'';",
+    "function fitPanels(){",
+    "  if(!header){return;}",
+    "  var top=header.offsetHeight+16;",
+    "  panels.forEach(function(p){p.style.paddingTop=top+'px';});",
+    "}",
     "function show(view){",
     "  views.forEach(function(v){v.hidden=(v.id!=='view-'+view);});",
     "  buttons.forEach(function(b){",
@@ -507,8 +531,12 @@ function showcaseScriptHtml(): string {
     "  });",
     "  if(header){header.classList.toggle('solid',view!=='intro');}",
     "  if(langToggle&&langBase){langToggle.setAttribute('href',langBase+(view==='intro'?'':'&view='+view));}",
+    "  fitPanels();",
     "}",
     "buttons.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-view-btn'));});});",
+    "fitPanels();",
+    "window.addEventListener('resize',fitPanels);",
+    "window.addEventListener('load',fitPanels);",
     "})();",
   ].join("\n");
   return `<script>${js}</script>`;

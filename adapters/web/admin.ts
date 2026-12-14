@@ -819,9 +819,17 @@ function productInputFromBody(
   // from body.line_id (0007). category/series are a denormalized
   // cache of it — derived here, never trusted from the client.
   line: ProductLineRow | null,
-  // English copy the admin form has no fields for: an edit preserves
-  // the stored values (null / [] when creating), so saving a product
-  // never wipes its English description/tags/badge.
+  // English copy, absent-vs-empty (2026-12-14): the admin form now
+  // has badge_en / tags_en / description_en fields (and always had
+  // name_en), so a field PRESENT in the body is authoritative —
+  // present-but-empty ("" / []) clears the stored value, which is how
+  // the form removes English copy. A field ABSENT from the body
+  // preserves the stored value, so partial API updates never wipe
+  // English copy they didn't mention. (Before the form fields
+  // existed, empty also preserved — an admin-created product could
+  // never get English badge/tags/description at all.) name_en used to
+  // clear on absent too; aligned to the same rule.
+  existingNameEn: string | null,
   existingDescriptionEn: string | null,
   existingTagsEn: string[],
   existingBadgeEn: string | null,
@@ -839,7 +847,14 @@ function productInputFromBody(
     name: typeof body.name === "string" ? body.name : "",
     // MenuProduct's optional fields take undefined, not null — the
     // nulls live in ProductInput (the DB row shape), not here.
-    name_en: typeof body.name_en === "string" && body.name_en !== "" ? body.name_en : undefined,
+    // name_en absent preserves the stored value (see the
+    // absent-vs-empty note above); present-but-empty clears it.
+    name_en:
+      !("name_en" in body)
+        ? (existingNameEn ?? undefined)
+        : typeof body.name_en === "string" && body.name_en !== ""
+          ? body.name_en
+          : undefined,
     price_amount: body.price_amount,
     category: line ? line.line_id : undefined,
     series: line ? line.name : undefined,
@@ -866,10 +881,43 @@ function productInputFromBody(
   // undefined, and the bind throws a TypeError that escapes as a
   // Worker 1101 instead of a JSON error (2026-12-03: every admin
   // product save failed this way since M2.3 added the _en columns).
+  // Absent _en fields preserve the stored values; present-but-empty
+  // clears them (see the absent-vs-empty note above).
   const tagsEnRaw = body.tags_en;
-  const tagsEn = Array.isArray(tagsEnRaw)
-    ? tagsEnRaw.filter((t): t is string => typeof t === "string")
-    : existingTagsEn;
+  const tagsEn =
+    !("tags_en" in body)
+      ? existingTagsEn
+      : Array.isArray(tagsEnRaw)
+        ? tagsEnRaw.filter((t): t is string => typeof t === "string")
+        : [];
+  const badgeEn =
+    !("badge_en" in body)
+      ? existingBadgeEn
+      : typeof body.badge_en === "string" && body.badge_en !== ""
+        ? body.badge_en
+        : null;
+  const descriptionEn =
+    !("description_en" in body)
+      ? existingDescriptionEn
+      : typeof body.description_en === "string" && body.description_en !== ""
+        ? body.description_en
+        : null;
+  // Length caps matching the admin form maxlengths (validateProduct
+  // has none). The form's 描述 was a 200-char single-line input until
+  // 2026-12-14; it is a 2000-char textarea now, so the server cap is
+  // 2000 — existing descriptions (~140 chars) pass easily.
+  if (product.description !== undefined && product.description.length > 2000) {
+    throw new MenuError("INVALID_PRODUCT", "描述最多 2000 个字符");
+  }
+  if (descriptionEn !== null && descriptionEn.length > 2000) {
+    throw new MenuError("INVALID_PRODUCT", "英文描述最多 2000 个字符");
+  }
+  if (product.badge !== undefined && product.badge.length > 50) {
+    throw new MenuError("INVALID_PRODUCT", "徽章最多 50 个字符");
+  }
+  if (badgeEn !== null && badgeEn.length > 50) {
+    throw new MenuError("INVALID_PRODUCT", "英文徽章最多 50 个字符");
+  }
   return {
     product_id: product.product_id,
     name: product.name,
@@ -879,17 +927,11 @@ function productInputFromBody(
     series: product.series ?? null,
     line_id: line ? line.line_id : null,
     badge: product.badge ?? null,
-    badge_en:
-      typeof body.badge_en === "string" && body.badge_en !== ""
-        ? body.badge_en
-        : existingBadgeEn,
+    badge_en: badgeEn,
     tags: product.tags,
     tags_en: tagsEn,
     description: product.description ?? null,
-    description_en:
-      typeof body.description_en === "string" && body.description_en !== ""
-        ? body.description_en
-        : existingDescriptionEn,
+    description_en: descriptionEn,
     option_groups: product.option_groups,
     image_key: product.image_key,
     available: product.available,
@@ -909,6 +951,7 @@ async function handleProductUpsert(
   let existingImageKey: string | null = null;
   let existingListed = 1;
   let existingLineId: string | null = null;
+  let existingNameEn: string | null = null;
   let existingDescriptionEn: string | null = null;
   let existingTagsEn: string[] = [];
   let existingBadgeEn: string | null = null;
@@ -922,6 +965,7 @@ async function handleProductUpsert(
     existingImageKey = existing.image_key;
     existingListed = existing.listed;
     existingLineId = existing.line_id;
+    existingNameEn = existing.name_en;
     existingDescriptionEn = existing.description_en;
     try {
       existingTagsEn = existing.tags_en ? (JSON.parse(existing.tags_en) as string[]) : [];
@@ -959,6 +1003,7 @@ async function handleProductUpsert(
       existingImageKey,
       existingListed,
       line,
+      existingNameEn,
       existingDescriptionEn,
       existingTagsEn,
       existingBadgeEn,

@@ -499,8 +499,11 @@ export function renderAdminMenu(
         `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB；不选则保持当前图片） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
         lineSelect(p.line_id && lineById.has(p.line_id) ? p.line_id : null) +
         `<label>徽章 <input type="text" name="badge" value="${esc(p.badge ?? "")}" maxlength="50"></label>` +
+        `<label>英文徽章 <input type="text" name="badge_en" value="${esc(p.badge_en ?? "")}" maxlength="50"></label>` +
         `<label>风味标签（逗号分隔） <input type="text" name="tags" value="${esc((() => { try { return (JSON.parse(p.tags) as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
-        `<label>描述 <input type="text" name="description" value="${esc(p.description ?? "")}" maxlength="200"></label>` +
+        `<label>英文风味标签（逗号分隔） <input type="text" name="tags_en" value="${esc((() => { try { return (JSON.parse(p.tags_en ?? "[]") as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
+        `<label>描述 <textarea name="description" maxlength="2000">${esc(p.description ?? "")}</textarea></label>` +
+        `<label>英文描述 <textarea name="description_en" maxlength="2000">${esc(p.description_en ?? "")}</textarea></label>` +
         `<label>排序 <input type="number" name="sort_order" value="${p.sort_order}" required></label>` +
         `<label>选项组（JSON；改动前请先核对格式，见 M3 说明） <textarea name="option_groups">${esc(p.option_groups)}</textarea></label>` +
         `<div class="btn-row"><button class="btn" type="submit">保存</button>` +
@@ -543,6 +546,7 @@ export function renderAdminMenu(
     "  body.price_amount=parseInt(body.price_amount,10);",
     "  body.sort_order=parseInt(body.sort_order,10);",
     "  body.tags=String(body.tags||'').split(/[,，]/).map(function(s){return s.trim();}).filter(Boolean);",
+    "  body.tags_en=String(body.tags_en||'').split(/[,，]/).map(function(s){return s.trim();}).filter(Boolean);",
     "  try{body.option_groups=JSON.parse(String(body.option_groups||'[]'));}catch(e){err.textContent='选项组 JSON 解析失败：'+e.message;return;}",
     "  var pid=f.getAttribute('data-product-form');",
     "  var url=pid?('/api/admin/products/'+pid):'/api/admin/products';",
@@ -655,8 +659,11 @@ export function renderAdminMenu(
     `<label>商品图片（PNG / JPEG / WebP，不超过 5 MB） <input type="file" name="image_file" accept="image/png,image/jpeg,image/webp"></label>` +
     lineSelect(null) +
     `<label>徽章 <input type="text" name="badge" maxlength="50"></label>` +
+    `<label>英文徽章 <input type="text" name="badge_en" maxlength="50"></label>` +
     `<label>风味标签（逗号分隔） <input type="text" name="tags" maxlength="200"></label>` +
-    `<label>描述 <input type="text" name="description" maxlength="200"></label>` +
+    `<label>英文风味标签（逗号分隔） <input type="text" name="tags_en" maxlength="200"></label>` +
+    `<label>描述 <textarea name="description" maxlength="2000"></textarea></label>` +
+    `<label>英文描述 <textarea name="description_en" maxlength="2000"></textarea></label>` +
     `<label>排序 <input type="number" name="sort_order" value="99" required></label>` +
     `<label>选项组（JSON，默认为空数组） <textarea name="option_groups">[]</textarea></label>` +
     `<div class="btn-row"><button class="btn" type="submit">创建商品</button></div>` +

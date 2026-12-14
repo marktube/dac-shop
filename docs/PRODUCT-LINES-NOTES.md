@@ -140,3 +140,42 @@ applies every file in `migrations/`), and `doctor` now expects the
   admin menu page has the 产品线 section with 启遇 listed; staff POST
   /api/admin/product-lines → 403.
 - 晴风初度 remains available=0 (sold out) by the owner's choice.
+
+## Follow-up fixes (2026-12-14, branch en-fields-header-fix)
+
+Two issues spotted on the live shop right after the product-lines
+deploy; code-only, no migration, no seed change.
+
+- **English menu heading clipped under the header.** `.showcase-header`
+  is absolutely positioned over the full-screen `.view-panel` scroll
+  containers, whose `padding-top` was a fixed CSS guess (84px, 112px
+  on mobile). On mobile English the header wraps taller (brand two
+  lines + nav row + Order/中文 row ≈150px), so the panel's "Menu"
+  heading slid under the solid header background. The showcase script
+  now measures `header.offsetHeight` and sets every panel's
+  `padding-top` to that + 16px — immediately, on resize, on load, and
+  after each view switch. The CSS values remain the no-JS fallback.
+  (Any fixed number breaks again with a longer brand name or another
+  language; measure, don't guess.)
+- **Admin product form had no English badge/tags/description fields**,
+  so a product created in admin （晴风初度） could never get English
+  badge/tags/description and showed Chinese copy on the English menu
+  and order pages. Edit + create forms now carry 英文徽章 (`badge_en`,
+  50), 英文风味标签（逗号分隔） (`tags_en`, 200, pre-filled joined with
+  ，), 英文描述 (`description_en`, textarea 2000); 描述 changed from a
+  200-char single-line input to a 2000-char textarea. Form JS splits
+  `tags_en` on commas like `tags`.
+- **Server semantics** (`productInputFromBody`): for `badge_en` /
+  `tags_en` / `description_en`, a field ABSENT from the body preserves
+  the stored value (partial API updates), PRESENT-but-empty ("" / [])
+  clears it — previously empty also preserved, so English copy could
+  never be removed through the form. `name_en` could be cleared but
+  also cleared on absent; aligned to the same absent-preserves rule.
+  Length caps added matching the form maxlengths (validateProduct had
+  none): description/description_en ≤ 2000, badge/badge_en ≤ 50, else
+  400 with a clear message.
+- Tests: `test/en-fields-header-fix.test.ts` (6 new; 229 total) —
+  showcase measurement logic present; form fields rendered pre-filled;
+  create with English fields persists via the real SQL path;
+  present-empty clears; absent preserves; caps reject/accept at the
+  boundary.
