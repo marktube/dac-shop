@@ -80,6 +80,10 @@ export interface ShopConfig {
   storyEn: string;
   tagline: string;
   taglineEn: string;
+  /** Homepage editorial headline (brand.headline / brand.headline_en,
+   *  2026-12-16); "\n" splits display lines, "" = fall back to tagline. */
+  headline: string;
+  headlineEn: string;
   /** Café-intro paragraphs (brand.intro / brand.intro_en, "\n\n"-separated). */
   intro: string;
   introEn: string;
@@ -168,6 +172,8 @@ export const DEFAULT_CONFIG: ShopConfig = {
   storyEn: "",
   tagline: "",
   taglineEn: "",
+  headline: "",
+  headlineEn: "",
   intro: "",
   introEn: "",
   heroImageKey: "",
@@ -297,6 +303,8 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     storyEn: pick("brand.story_en") ?? "",
     tagline: pick("brand.tagline") ?? "",
     taglineEn: pick("brand.tagline_en") ?? "",
+    headline: pick("brand.headline") ?? "",
+    headlineEn: pick("brand.headline_en") ?? "",
     intro: pick("brand.intro") ?? "",
     introEn: pick("brand.intro_en") ?? "",
     heroImageKey: pick("brand.hero_image_key") ?? "",

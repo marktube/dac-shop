@@ -202,7 +202,7 @@ const CSS = [
   // ---- Theme tokens: 暖纸编辑部 warm-paper editorial (2026-12-16,
   // owner-chosen direction B; see docs/STYLE-NOTES.md). A future shop
   // re-themes by changing these variables only. ----
-  ":root{--paper:#faf7f2;--ink:#2b2118;--soft:#6f6152;--accent:#8a5a2b;--rule:#e7dccb;--tint:#f3ecdf;--card:#fff;--serif:'Songti SC','STSong','Noto Serif CJK SC',serif}",
+  ":root{color-scheme:light;--paper:#faf7f2;--ink:#2b2118;--soft:#6f6152;--accent:#8a5a2b;--rule:#e7dccb;--tint:#f3ecdf;--card:#fff;--serif:'Songti SC','STSong','Noto Serif CJK SC',serif}",
   "*{box-sizing:border-box}",
   "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:var(--ink);background:var(--paper)}",
   "a{color:var(--accent)}",
@@ -287,38 +287,40 @@ const CSS = [
   // ---- Single-screen showcase (M2.3, SEM-style /) ----
   "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
   ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:var(--paper)}",
-  ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;color:#fff;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,.25) 70%,rgba(0,0,0,0));text-shadow:0 1px 8px rgba(0,0,0,.6)}",
-  ".showcase-header.solid{background:var(--paper);color:var(--ink);box-shadow:0 1px 0 var(--rule);text-shadow:none}",
+  ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:var(--paper);color:var(--ink);box-shadow:0 1px 0 var(--rule)}",
   ".showcase-brand{line-height:1.25;text-decoration:none;color:inherit;flex:none}",
   ".showcase-brand .name{font-size:18px;font-weight:700;display:block;font-family:var(--serif);letter-spacing:.14em}",
   ".showcase-brand .name-en{font-size:11px;opacity:.85;display:block;letter-spacing:.08em}",
   ".showcase-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}",
   ".showcase-nav button,.showcase-nav a.nav-link{background:none;border:0;color:inherit;font:inherit;font-size:15px;padding:8px 9px;cursor:pointer;border-radius:4px;text-decoration:none;white-space:nowrap}",
   ".showcase-nav button.active{font-weight:800;text-decoration:underline;text-underline-offset:4px}",
-  // Editorial nav: the current tab is accent on the solid (paper)
-  // header; over the hero photo it stays white for contrast.
-  ".showcase-header.solid .showcase-nav button.active{color:var(--accent)}",
+  // Editorial nav: the current tab is accent on the paper header.
+  ".showcase-header .showcase-nav button.active{color:var(--accent)}",
   // M2.4: the order CTA sits 14px clear of the language toggle
   // (6px flex gap + 14px margin = 20px between the two buttons).
-  ".showcase-nav a.order-cta{background:var(--ink);color:var(--paper);border-radius:4px;padding:8px 14px;font-weight:700;text-shadow:none;margin-right:14px}",
+  ".showcase-nav a.order-cta{background:var(--ink);color:var(--paper);border-radius:999px;padding:8px 14px;font-weight:700;text-shadow:none;margin-right:14px}",
   ".showcase-nav a.lang{border:1px solid currentColor;border-radius:4px;padding:4px 10px;font-size:13px}",
   ".showcase-view{position:absolute;inset:0}",
   ".showcase-view[hidden]{display:none}",
-  ".hero-media{position:absolute;inset:0}",
-  ".hero-media picture{display:block;width:100%;height:100%}",
-  ".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}",
-  ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,var(--tint),#c89b6a 55%,var(--accent))}",
-  ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.15) 22%,rgba(0,0,0,.28) 45%,rgba(0,0,0,.78) 100%)}",
-  ".hero-copy{position:absolute;left:0;right:0;bottom:0;max-height:80%;overflow-y:auto;padding:16px 20px 26px;color:#fff}",
-  ".hero-copy .eyebrow{font-size:13px;letter-spacing:2px;opacity:.85;margin:0 0 8px;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;font-family:var(--serif);text-shadow:0 2px 12px rgba(0,0,0,.6)}",
-  ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  // Hero meta line: colour/weight intentionally unchanged (owner
-  // declined making it white/bold, 2026-12-03).
-  ".hero-copy .meta{font-size:13px;opacity:1;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-cta{display:inline-block;background:var(--ink);color:var(--paper);padding:11px 22px;border-radius:4px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
+  // ---- Homepage editorial (2026-12-16 home redesign): big serif
+  // headline (second line accent), meta line, pill CTA, then the
+  // NEWS section. Same B warm-paper language as the menu: serif
+  // display, letter-spaced labels, hairline rules, 4px radii. ----
+  ".home-headline{margin:30px 0 16px;font-family:var(--serif);font-weight:600;font-size:34px;line-height:1.32;letter-spacing:.04em}",
+  ".home-headline span{display:block}",
+  ".home-headline .accent-line{color:var(--accent)}",
+  ".home-meta{color:var(--soft);font-size:14px;margin:0 0 24px}",
+  ".sec-label{margin:48px 0 6px;padding-top:16px;border-top:1px solid var(--rule);color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
+  ".news-grid{display:grid;grid-template-columns:1fr}",
+  // ---- About Us intro (the old homepage copy, moved 2026-12-16):
+  // hero image as a plain banner, copy typeset on paper below it. ----
+  ".about-hero{display:block;width:100%;height:220px;object-fit:cover;border-radius:4px;margin-bottom:20px}",
+  ".about-eyebrow{color:var(--accent);font-size:12px;letter-spacing:.22em;margin:0 0 8px}",
+  ".view-panel h2.about-tagline{margin:0 0 6px;font-size:26px;line-height:1.35}",
+  ".about-slogan{color:var(--accent);font-size:16px;margin:0 0 8px}",
+  ".about-story,.about-p{font-size:15px;line-height:1.75;color:var(--ink);margin:8px 0}",
+  ".about-meta{color:var(--soft);font-size:13px;margin:14px 0 22px}",
+  ".hero-cta{display:inline-block;background:var(--ink);color:var(--paper);padding:11px 26px;border-radius:999px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
   // padding-top here (84px, 112px on mobile below) is only the no-JS
   // fallback: the showcase script measures the real header height and
   // overrides it inline (see showcaseScriptHtml) — a fixed guess
@@ -338,15 +340,15 @@ const CSS = [
   // Desktop menu view: product cards grid within each line section
   // (2 cols from 720px, 3 cols + wider panel from 1080px). The /order
   // list stays single-column — ordering flow, not browsing.
-  "@media (min-width:720px){.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu-grid .menu-row{margin:0}}",
+  "@media (min-width:720px){.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu-grid .menu-row{margin:0}.news-grid{grid-template-columns:1fr 1fr;gap:0 40px}}",
   "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}}",
   // ---- News list + text article (0008), editorial treatment:
   // rule-separated items on paper (no cards), accent dates. ----
   ".news-item{display:block;border-top:1px solid var(--rule);padding:16px 2px;margin:0;text-decoration:none;color:var(--ink)}",
   ".news-item img{width:100%;height:180px;object-fit:cover;border-radius:4px;display:block;margin-bottom:10px}",
   ".news-item .news-meta{color:var(--accent);font-size:12px;margin-bottom:4px;letter-spacing:.04em}",
-  ".news-item h3{margin:0 0 4px;font-size:17px}",
-  ".news-item .news-summary{color:var(--soft);font-size:14px;line-height:1.6;margin:0}",
+  ".news-item h3{margin:0 0 4px;font-size:17px;font-family:var(--serif);letter-spacing:.03em}",
+  ".news-item .news-summary{color:var(--soft);font-size:14px;line-height:1.6;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}",
   ".news-pin{display:inline-block;background:var(--tint);color:var(--accent);border-radius:2px;font-size:12px;padding:1px 6px;margin-left:6px;vertical-align:2px}",
   ".article h2{margin:0 0 6px;font-size:22px;line-height:1.35;font-family:var(--serif)}",
   ".article .news-meta{color:var(--accent);font-size:13px;margin:0 0 14px}",
@@ -358,23 +360,12 @@ const CSS = [
   // taller two-row header. The team grid collapses to one column with
   // hairline separators. Nothing here has a fixed width that can force
   // horizontal overflow at 360px.
-  "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid var(--rule)}.team li:last-child{border-bottom:0}}",
+  "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid var(--rule)}.team li:last-child{border-bottom:0}}",
   // Narrow phone: smaller drink thumbnails so the row text keeps room.
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
-  // Desktop: roomier header, hero copy left-anchored in a max-width column
-  // so it never spans the full width, wider panel content. M2.11: the hero
-  // image is portrait (1122x1402, 4:5), so on a landscape desktop
-  // viewport object-fit:cover with object-position:center crops the top
-  // AND the bottom — the top half of the photo was invisible. Anchor
-  // the image to the top on desktop so the top half shows (the bottom
-  // is behind the dark scrim + intro copy anyway). Mobile keeps center
-  // (a portrait viewport shows the full height). M2.13: the intro copy
-  // sits at the bottom-left (left:32px, aligned with the header brand)
-  // instead of centred — the centred column sat over the coffee cup.
-  // M2.13b: the 760px column still ran into the cup (the cup starts at
-  // ~30% of the width), so the copy is now 26% of the viewport wide —
-  // narrow enough to clear the cup at any desktop width.
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.hero-media img{object-position:center top}.hero-copy{max-width:26%;left:32px;right:auto;margin:0}.hero-copy h1{font-size:40px}.view-panel .inner{max-width:720px}}",
+  // Desktop: roomier header, wider panel content, bigger home
+  // headline and about banner (2026-12-16 home redesign).
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:48px;margin-top:44px}.about-hero{height:340px}.view-panel .inner{max-width:720px}}",
   // WeChat QR: a centred card inside the About Us view. The image
   // keeps its natural aspect ratio (width set, height auto) — the QR
   // poster is portrait (1074x1431), so a forced square would stretch
@@ -383,6 +374,22 @@ const CSS = [
   ".wechat-qr img{width:160px;height:auto;display:block;border-radius:2px}",
   ".wechat-qr span{font-size:13px;color:var(--ink);text-align:center}",
   "@media (max-width:560px){.wechat-qr{margin:20px auto 6px;padding:10px 10px 8px}.wechat-qr img{width:120px}.wechat-qr span{font-size:12px}}",
+  // ---- Night theme: A 深空启遇 deep-space (2026-12-16, owner-chosen
+  // direction A as the dark theme; follows the system setting).
+  // Token overrides re-theme every customer surface (showcase, menu,
+  // /order, article); the rules after them fix the few hard-coded
+  // colours tokens cannot reach. Light mode is untouched. ----
+  "@media (prefers-color-scheme:dark){" +
+    ":root{color-scheme:dark;--paper:#07151f;--ink:#f3f5f8;--soft:#9aafc1;--accent:#f1d29c;--rule:#29404e;--tint:#0d2233;--card:#091c2b}" +
+    "body,.showcase,.view-panel{background:radial-gradient(ellipse at 75% 0,#12293c 0,transparent 55%),var(--paper)}" +
+    ".hero-cta,.showcase-nav a.order-cta,#cart .checkout-btn,.add-btn{background:#f1d29c;color:#07151f}" +
+    ".add-btn:disabled,#cart .checkout-btn:disabled{background:#29404e;color:#9aafc1}" +
+    ".badge{background:rgba(241,210,156,.14);color:#f1d29c}" +
+    ".sec-label,.news-item .news-meta,.article .news-meta{color:#a6dcfb}" +
+    ".news-pin{background:rgba(166,220,251,.14);color:#a6dcfb}" +
+    ".req,.soldout-tag,#order-error,.status.cancelled,#cart .line button{color:#ff9d94}" +
+    ".lang-toggle{box-shadow:none}" +
+    "}",
 ].join("\n");
 
 export function pageShell(config: ShopConfig, title: string, body: string, extraHead = "", extraBody = "", lang: Lang = "zh", bodyClass = ""): string {
@@ -399,21 +406,14 @@ export function pageShell(config: ShopConfig, title: string, body: string, extra
   );
 }
 
-/** Showcase view ids (M2.3): intro = hero, team, menu. M2.7 adds magic
- *  ("萃取魔法", Flair Go photo + intro). 0008 adds news （新闻公告）.
- *  Anything else is intro. */
-export type ShowcaseView = "intro" | "team" | "magic" | "news" | "menu";
+/** Showcase view ids (M2.3): intro = home, team, menu. M2.7 adds magic
+ *  ("萃取魔法", Flair Go photo + intro). The 0008 news view was
+ *  removed 2026-12-16 — the news list lives on the homepage now, so
+ *  legacy ?view=news links fall back to intro like anything unknown. */
+export type ShowcaseView = "intro" | "team" | "magic" | "menu";
 
 export function parseShowcaseView(raw: string | null | undefined): ShowcaseView {
-  return raw === "team"
-    ? "team"
-    : raw === "magic"
-      ? "magic"
-      : raw === "news"
-        ? "news"
-        : raw === "menu"
-          ? "menu"
-          : "intro";
+  return raw === "team" ? "team" : raw === "magic" ? "magic" : raw === "menu" ? "menu" : "intro";
 }
 
 function heroHtml(config: ShopConfig, lang: Lang): string {
@@ -560,7 +560,7 @@ function newsListHtml(announcements: readonly AnnouncementRow[], lang: Lang): st
           ? `<img src="/assets/${esc(a.cover_image_key)}" alt="${esc(title)}" loading="lazy">`
           : "") +
         `<div class="news-meta">${esc(a.publish_date)}` +
-        (a.pinned === 1 ? `<span class="news-pin">${esc(t.newsPinned)}</span>` : "") +
+        (a.pinned === 1 ? ` · ${esc(t.newsPinned)}` : "") +
         `</div><h3>${esc(title)}</h3>` +
         (summary ? `<p class="news-summary">${esc(summary)}</p>` : "") +
         `</a>`
@@ -585,8 +585,7 @@ function newsListHtml(announcements: readonly AnnouncementRow[], lang: Lang): st
  *  fixed number breaks again with a longer brand name or another
  *  language, so measure the real header height instead: immediately,
  *  on resize, on load (font swap can rewrap the header), and after
- *  every view switch. The intro hero is untouched — hero-copy is
- *  positioned independently and the panels are hidden there. */
+ *  every view switch. */
 function showcaseScriptHtml(): string {
   const js = [
     "(function(){",
@@ -608,7 +607,6 @@ function showcaseScriptHtml(): string {
     "    b.classList.toggle('active',on);",
     "    b.setAttribute('aria-pressed',on?'true':'false');",
     "  });",
-    "  if(header){header.classList.toggle('solid',view!=='intro');}",
     "  if(langToggle&&langBase){langToggle.setAttribute('href',langBase+(view==='intro'?'':'&view='+view));}",
     "  fitPanels();",
     "}",
@@ -622,11 +620,13 @@ function showcaseScriptHtml(): string {
   return `<script>${js}</script>`;
 }
 
-/** Single-screen showcase (`/`, M2.3, SEM-style): a full-bleed hero with
- *  the café intro overlaid, a top bar with the logo + shop names on the
- *  left and view tabs on the right. Clicking a tab swaps the stage
- *  between intro / team / magic / news / menu — no page scroll. Ordering lives only on
- *  /order; this page has no cart, no checkout form and no order JS. */
+/** Single-screen showcase (`/`, M2.3): a top bar with the shop names
+ *  on the left and view tabs on the right; clicking a tab swaps the
+ *  stage between intro (home) / team / magic / menu. Home is an
+ *  editorial page (2026-12-16): big serif headline, meta line, order
+ *  CTA, then the news list. The old full-bleed hero intro moved to
+ *  About Us (team). Ordering lives only on /order; this page has no
+ *  cart, no checkout form and no order JS. */
 export function renderShowcasePage(
   config: ShopConfig,
   products: readonly DisplayProduct[],
@@ -634,7 +634,7 @@ export function renderShowcasePage(
     lang?: Lang;
     view?: ShowcaseView;
     lines?: readonly DisplayProductLine[];
-    /** Published announcements for the news view (0008). */
+    /** Published announcements for the homepage news section (0008). */
     announcements?: readonly AnnouncementRow[];
   },
 ): string {
@@ -657,47 +657,85 @@ export function renderShowcasePage(
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter((p) => p !== "")
-    .map((p) => `<p class="intro-p">${esc(p)}</p>`)
+    .map((p) => `<p class="about-p">${esc(p)}</p>`)
     .join("");
+  // Home headline: brand.headline (en falls back to it), else the
+  // tagline. Newlines split display lines; a single line containing
+  // "，" breaks after the first comma. Lines after the first are
+  // accent-coloured.
+  const headlineRaw =
+    (lang === "en" ? config.headlineEn || config.headline : config.headline) || tagline;
+  const headlineLines = (
+    headlineRaw.includes("\n")
+      ? headlineRaw.split("\n")
+      : headlineRaw.includes("，")
+        ? [headlineRaw.slice(0, headlineRaw.indexOf("，") + 1), headlineRaw.slice(headlineRaw.indexOf("，") + 1)]
+        : [headlineRaw]
+  )
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  const headlineHtml =
+    headlineLines.length > 0
+      ? `<h1 class="home-headline">` +
+        headlineLines
+          .map((l, i) => `<span${i > 0 ? ' class="accent-line"' : ""}>${esc(l)}</span>`)
+          .join("") +
+        `</h1>`
+      : "";
+  // Home meta line: address · hours · fulfilment note (screenshot
+  // order, no labels); missing parts are skipped.
+  const pickupNote = lang === "en" && config.pickupNoteEn ? config.pickupNoteEn : config.pickupNote;
+  const homeMeta: string[] = [];
+  if (config.address) homeMeta.push(esc(config.address));
+  if (config.openingHours) homeMeta.push(esc(config.openingHours));
+  if (pickupNote) homeMeta.push(esc(pickupNote));
   const meta: string[] = [];
   if (config.address) meta.push(esc(config.address));
   if (config.openingHours) meta.push(`${esc(t.openingHoursLabel)}${lang === "en" ? ": " : "："}${esc(config.openingHours)}`);
   if (contact) meta.push(esc(contact));
   const header =
-    `<header class="showcase-header${view === "intro" ? "" : " solid"}">` +
+    `<header class="showcase-header">` +
     `<a class="showcase-brand" href="/"><span class="name">${esc(brandName)}</span>` +
     (otherName ? `<span class="name-en">${esc(otherName)}</span>` : "") +
     `</a><nav class="showcase-nav" aria-label="showcase">` +
     navBtn("intro", t.navHome) +
     navBtn("team", t.navTeam) +
     navBtn("magic", t.navMagic) +
-    navBtn("news", t.navNews) +
     navBtn("menu", t.navMenu) +
     `<a class="nav-link order-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
     `<a class="nav-link lang" id="lang-toggle" data-lang-base="${esc(langBase)}" href="${esc(langHref)}">${esc(t.toggleLabel)}</a>` +
     `</nav></header>`;
+  const announcements = opts.announcements ?? [];
   const introView =
     `<section class="showcase-view" id="view-intro"${view === "intro" ? "" : " hidden"}>` +
-    `<div class="hero-media">` +
+    `<div class="view-panel"><div class="inner inner-wide">` +
+    headlineHtml +
+    (homeMeta.length > 0 ? `<p class="home-meta">${homeMeta.join(" · ")}</p>` : "") +
+    `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
+    `<section class="home-news"><p class="sec-label">${lang === "en" ? "NEWS" : "NEWS · 新闻"}</p>` +
+    (announcements.length > 0
+      ? `<div class="news-grid">${newsListHtml(announcements, lang)}</div>`
+      : newsListHtml(announcements, lang)) +
+    `</section>` +
+    `</div></div></section>`;
+  // About Us: the old homepage intro (hero banner + eyebrow/tagline/
+  // slogan/story/intro paragraphs/meta) on top, team + QR after it.
+  const aboutIntro =
     (config.heroImageKey
       ? config.heroImageKeyDesktop
-        ? `<picture><source media="(min-width: 900px)" srcset="/assets/${esc(config.heroImageKeyDesktop)}"><img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}"></picture>`
-        : `<img src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
-      : `<div class="hero-fallback"></div>`) +
-    `</div><div class="hero-scrim"></div>` +
-    `<div class="hero-copy">` +
-    `<p class="eyebrow">${esc(t.introHeading)}</p>` +
-    (tagline ? `<h1>${esc(tagline)}</h1>` : "") +
-    (slogan ? `<p class="slogan">${esc(slogan)}</p>` : "") +
-    (story ? `<p class="story">${esc(story)}</p>` : "") +
+        ? `<picture><source media="(min-width: 900px)" srcset="/assets/${esc(config.heroImageKeyDesktop)}"><img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}"></picture>`
+        : `<img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
+      : "") +
+    `<p class="about-eyebrow">${esc(t.introHeading)}</p>` +
+    (tagline ? `<h2 class="about-tagline">${esc(tagline)}</h2>` : "") +
+    (slogan ? `<p class="about-slogan">${esc(slogan)}</p>` : "") +
+    (story ? `<p class="about-story">${esc(story)}</p>` : "") +
     introParas +
-    (meta.length > 0 ? `<p class="meta">${meta.join(" · ")}</p>` : "") +
-    `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
-    `</div>` +
-    `</section>`;
+    (meta.length > 0 ? `<p class="about-meta">${meta.join(" · ")}</p>` : "");
   const teamView =
     `<section class="showcase-view" id="view-team"${view === "team" ? "" : " hidden"}>` +
     `<div class="view-panel"><div class="inner">` +
+    aboutIntro +
     (config.team.length > 0 ? teamHtml(config, lang) : "") +
     // WeChat QR — lives in the About Us view (moved off the homepage
     // 2026-12-03); rendered only when brand.wechat_qr_image_key is
@@ -721,14 +759,8 @@ export function renderShowcasePage(
     magicHtml(config, lang) +
     `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
     `</div></div></section>`;
-  const newsView =
-    `<section class="showcase-view" id="view-news"${view === "news" ? "" : " hidden"}>` +
-    `<div class="view-panel"><div class="inner"><h2>${esc(t.navNews)}</h2>` +
-    newsListHtml(opts.announcements ?? [], lang) +
-    `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
-    `</div></div></section>`;
   const body =
-    `<div class="showcase">${header}${introView}${teamView}${magicView}${newsView}${menuView}</div>` +
+    `<div class="showcase">${header}${introView}${teamView}${magicView}${menuView}</div>` +
     showcaseScriptHtml();
   return pageShell(config, brandName, body, "", "", lang, "showcase");
 }
@@ -1096,7 +1128,7 @@ export function renderAnnouncementPage(
     .filter((p) => p !== "")
     .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
     .join("");
-  const backHref = `/?view=news${lang === "en" ? "&lang=en" : ""}`;
+  const backHref = lang === "en" ? "/?lang=en" : "/";
   const body =
     heroHtml(config, lang) +
     `<a class="lang-toggle" href="${esc(toggleHref(`/news/${announcement.slug}`, lang))}">${esc(t.toggleLabel)}</a>` +

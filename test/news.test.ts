@@ -387,7 +387,7 @@ test("news: pinned first regardless of date, then publish_date DESC", async () =
     ["pinned-old", "same-day-later", "newer", "older"],
   );
   // The homepage list renders in the same order.
-  const home = await callWeb(db, new Request("https://shop.test/?view=news"));
+  const home = await callWeb(db, new Request("https://shop.test/"));
   assert.equal(home.status, 200);
   const order = [...home.text.matchAll(/href="\/news\/([a-z0-9-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(order, ["pinned-old", "same-day-later", "newer", "older"]);
@@ -439,7 +439,7 @@ test("news: ordering holds on real SQL (liveDb)", async () => {
 
 // --- Public surfaces ---------------------------------------------------------
 
-test("news: showcase nav has 新闻 tab and ?view=news panel; English shows News", async () => {
+test("news: list lives on the homepage, no 新闻 tab; ?view=news falls back home", async () => {
   const db = seedDb([
     announcement({
       slug: "hello",
@@ -449,34 +449,72 @@ test("news: showcase nav has 新闻 tab and ?view=news panel; English shows News
       summary_en: "We are open",
       cover_image_key: "images/abc123-cover.jpg",
       publish_date: "2026-12-08",
+      pinned: 1,
     }),
   ]);
   const home = await callWeb(db, new Request("https://shop.test/"));
   assert.equal(home.status, 200);
-  assert.match(home.text, /data-view-btn="news"/);
-  assert.match(home.text, /id="view-news" hidden/);
+  assert.ok(!home.text.includes('data-view-btn="news"'), "no news nav button");
+  assert.ok(!home.text.includes('id="view-news"'), "no news view");
+  assert.match(home.text, /NEWS · 新闻/);
   assert.match(home.text, /开业公告/);
   assert.match(home.text, /我们开业了/);
-  assert.match(home.text, /2026-12-08/);
+  assert.match(home.text, /2026-12-08 · 置顶/);
   assert.match(home.text, /src="\/assets\/images\/abc123-cover\.jpg"/);
   assert.match(home.text, /href="\/news\/hello"/);
+  // The news section is inside the intro (home) view.
+  const introAt = home.text.indexOf('id="view-intro"');
+  const teamAt = home.text.indexOf('id="view-team"');
+  const newsAt = home.text.indexOf('class="home-news"');
+  assert.ok(introAt > 0 && newsAt > introAt && newsAt < teamAt, "news section on the homepage");
 
-  const news = await callWeb(db, new Request("https://shop.test/?view=news"));
-  assert.ok(!news.text.includes('id="view-news" hidden'), "news view visible");
-  assert.match(news.text, /href="\/\?lang=en&amp;view=news"/);
+  // Legacy ?view=news links land on the homepage (intro visible).
+  const legacy = await callWeb(db, new Request("https://shop.test/?view=news"));
+  assert.equal(legacy.status, 200);
+  assert.ok(!legacy.text.includes('id="view-intro" hidden'), "intro visible for ?view=news");
+  assert.match(legacy.text, /href="\/news\/hello"/);
 
-  const en = await callWeb(db, new Request("https://shop.test/?view=news&lang=en"));
-  assert.match(en.text, />News</);
+  const en = await callWeb(db, new Request("https://shop.test/?lang=en"));
+  assert.ok(!en.text.includes('data-view-btn="news"'), "no News nav button");
+  assert.match(en.text, />NEWS</);
   assert.match(en.text, /Grand opening/);
   assert.match(en.text, /We are open/);
   assert.match(en.text, /href="\/news\/hello\?lang=en"/);
 });
 
+test("home: headline setting renders split lines; About Us carries the old intro", async () => {
+  const db = seedDb();
+  await db.setSetting("brand.headline", "我们来自各处，\n于此汇为一点。");
+  const home = await callWeb(db, new Request("https://shop.test/"));
+  assert.equal(home.status, 200);
+  assert.match(home.text, /<h1 class="home-headline"><span>我们来自各处，<\/span><span class="accent-line">于此汇为一点。<\/span><\/h1>/);
+  // Meta line from config: address · hours · fulfilment note.
+  assert.match(home.text, /启迪科技大厦 16 楼 · 9:00-17:00 · 到店自取/);
+  // Hero image and intro copy moved to About Us, not on the homepage.
+  const introAt = home.text.indexOf('id="view-intro"');
+  const teamAt = home.text.indexOf('id="view-team"');
+  const magicAt = home.text.indexOf('id="view-magic"');
+  const introSection = home.text.slice(introAt, teamAt);
+  const teamSection = home.text.slice(teamAt, magicAt);
+  assert.ok(!introSection.includes("about-hero"), "no hero image on the homepage");
+  assert.ok(!introSection.includes("欢迎来到第一深情咖啡厅"), "intro copy off the homepage");
+  assert.ok(teamSection.includes('class="about-hero"'), "hero banner in About Us");
+  assert.ok(teamSection.includes("咖啡厅介绍"), "eyebrow in About Us");
+  assert.ok(teamSection.includes("欢迎来到第一深情咖啡厅"), "intro copy in About Us");
+  // English headline falls back to the Chinese headline when unset,
+  // and headline_en wins when set.
+  const enFallback = await callWeb(db, new Request("https://shop.test/?lang=en"));
+  assert.match(enFallback.text, /我们来自各处，/);
+  await db.setSetting("brand.headline_en", "From everywhere,\nwe converge here.");
+  const en = await callWeb(db, new Request("https://shop.test/?lang=en"));
+  assert.match(en.text, /<span>From everywhere,<\/span><span class="accent-line">we converge here\.<\/span>/);
+});
+
 test("news: empty list shows the empty state in both languages", async () => {
   const db = seedDb();
-  const zh = await callWeb(db, new Request("https://shop.test/?view=news"));
+  const zh = await callWeb(db, new Request("https://shop.test/"));
   assert.match(zh.text, /暂无公告。/);
-  const en = await callWeb(db, new Request("https://shop.test/?view=news&lang=en"));
+  const en = await callWeb(db, new Request("https://shop.test/?lang=en"));
   assert.match(en.text, /No announcements yet\./);
 });
 
@@ -485,7 +523,7 @@ test("news: draft is hidden from the list and 404s at /news/:slug", async () => 
     announcement({ slug: "draft-one", title: "草稿标题", published: 0 }),
     announcement({ slug: "live-one", title: "已发布标题", published: 1 }),
   ]);
-  const home = await callWeb(db, new Request("https://shop.test/?view=news"));
+  const home = await callWeb(db, new Request("https://shop.test/"));
   assert.match(home.text, /已发布标题/);
   assert.ok(!home.text.includes("草稿标题"), "draft not in list");
   const draft = await callWeb(db, new Request("https://shop.test/news/draft-one"));
@@ -518,7 +556,7 @@ test("news: text article renders escaped paragraphs; English falls back to zh", 
   assert.ok(zh.text.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "script tag escaped");
   assert.ok(!zh.text.includes("<script>alert(1)</script>"), "no raw script injection");
   assert.match(zh.text, /第二段。/);
-  assert.match(zh.text, /href="\/\?view=news"/);
+  assert.match(zh.text, /href="\/"/);
 
   // No English copy: the en page falls back to the Chinese text.
   const enFallback = await callWeb(db, new Request("https://shop.test/news/story?lang=en"));

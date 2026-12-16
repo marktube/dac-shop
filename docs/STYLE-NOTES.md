@@ -87,3 +87,28 @@ Merged ff-only (ddd6a68) and pushed; Workers Builds deployed in ~1 min.
 Live menu page carries the B tokens (--paper/--accent), .menu-grid
 sections and .series-en labels; /order 200; news list unchanged.
 Owner visual check on phone + desktop pending at time of writing.
+
+## Home redesign + night theme (2026-12-16, later same day)
+
+Owner-directed, superseding the hero notes above:
+
+- **Homepage** is now an editorial page in the same B language: big
+  serif headline (`brand.headline` / `brand.headline_en` settings,
+  newline = line break, lines after the first accent; empty falls
+  back to the tagline), meta line (address · hours · fulfilment
+  note), pill order CTA, then the NEWS · 新闻 section (news list,
+  two columns ≥720px, one column on phones). The 新闻 nav tab/view
+  is removed; `?view=news` falls back to the homepage.
+- **About Us** carries the old homepage intro on top: hero image as
+  a plain banner (220px phones / 340px ≥900px, `object-fit:cover`,
+  desktop landscape key still honoured), eyebrow, tagline, slogan,
+  story, intro paragraphs and meta typeset on paper — no more
+  white-over-photo copy, so the hero-meta pin is retired with it.
+- **Night theme = direction A 深空启遇**, following the system
+  (`@media (prefers-color-scheme: dark)`): token overrides
+  (`--paper:#07151f --ink:#f3f5f8 --soft:#9aafc1 --accent:#f1d29c
+  --rule:#29404e --tint:#0d2233 --card:#091c2b`), deep-space radial
+  gradient, gold primary buttons, sky `#a6dcfb` news dates/labels,
+  lighter semantic red. Applies to every customer surface including
+  /order; admin untouched. Light mode is pixel-identical to before
+  outside the home/about layout change.

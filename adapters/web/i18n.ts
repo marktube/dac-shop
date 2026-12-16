@@ -66,7 +66,6 @@ export interface UiStrings {
   /** Showcase nav for the "萃取魔法" view (M2.7), right of 关于我们. */
   navMagic: string;
   /** Showcase nav + heading for the news view (0008), right of 萃取魔法. */
-  navNews: string;
   /** Badge on a pinned announcement in the news list (0008). */
   newsPinned: string;
   /** News list empty state (0008). */
@@ -127,7 +126,6 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navTeam: "关于我们",
     navMenu: "菜单",
     navMagic: "萃取魔法",
-    navNews: "新闻",
     newsPinned: "置顶",
     newsEmpty: "暂无公告。",
     newsBack: "← 回新闻列表",
@@ -180,7 +178,6 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navTeam: "About Us",
     navMenu: "Menu",
     navMagic: "Brewing Magic",
-    navNews: "News",
     newsPinned: "Pinned",
     newsEmpty: "No announcements yet.",
     newsBack: "← Back to news",

@@ -172,7 +172,7 @@ test("showcase: ?view=team and ?view=menu open that view initially", async () =>
   assert.ok(team.text.includes('id="view-team"'), "team view present");
   assert.ok(!team.text.includes('id="view-team" hidden'), "team view visible");
   assert.ok(team.text.includes('id="view-intro" hidden'), "intro view hidden");
-  assert.ok(team.text.includes('showcase-header solid'), "header solid on the team view");
+  assert.ok(team.text.includes('class="showcase-header"'), "paper header on the team view");
   assert.ok(team.text.includes('href="/?lang=en&amp;view=team"'), "toggle preserves the team view");
 
   const menu = await get(db, "/?view=menu");
@@ -190,9 +190,10 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
   const db = seedDb();
   const out = await get(db, "/");
   assert.equal(out.status, 200);
-  // Nav order: 首页 / 关于我们 / 萃取魔法 / 新闻 / 菜单.
+  // Nav order: 首页 / 关于我们 / 萃取魔法 / 菜单 (news moved onto the
+  // homepage 2026-12-16, its tab is gone).
   const navOrder = [...out.text.matchAll(/data-view-btn="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(navOrder, ["intro", "team", "magic", "news", "menu"]);
+  assert.deepEqual(navOrder, ["intro", "team", "magic", "menu"]);
 
   const magic = await get(db, "/?view=magic");
   assert.equal(magic.status, 200);
@@ -536,42 +537,20 @@ test("responsive: showcase CSS has mobile + desktop breakpoints and nav spacing 
   assert.ok(src.includes("margin-right:14px"), "order CTA spaced from the lang toggle");
 });
 
-test("hero: desktop anchors the portrait image to the top; copy text is readable over the photo (M2.11)", async () => {
+test("home: editorial headline + news grid breakpoints, no hero photo (2026-12-16)", async () => {
   const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
-  // The hero photo is portrait (1122x1402, 4:5). On a landscape desktop
-  // viewport object-fit:cover + object-position:center crops the top
-  // AND the bottom, so the top half of the photo was invisible. The
-  // desktop breakpoint anchors it to the top; mobile keeps center
-  // (a portrait viewport shows the full height).
-  const desktop = src.split("@media (min-width:900px)")[1];
-  assert.ok(desktop, "desktop media query present");
-  assert.ok(desktop.includes(".hero-media img{object-position:center top}"), "desktop hero anchored to top");
-  assert.ok(src.includes(".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center"), "mobile hero stays centered");
-  // Readability: every hero-copy text element carries a text shadow,
-  // and the scrim no longer has a fully transparent middle band — it
-  // holds a mid-tone floor and ramps to a darker bottom where the
-  // copy sits. The header gradient is deeper too.
-  for (const sel of [".hero-copy .eyebrow{", ".hero-copy .slogan{", ".hero-copy .story{", ".hero-copy .intro-p{", ".hero-copy .meta{"]) {
-    const rule = src.split(sel)[1]?.split('"}')[0] ?? "";
-    assert.ok(rule.includes("text-shadow:0 1px 6px rgba(0,0,0,.6)"), `text shadow on ${sel}`);
-  }
-  assert.ok(src.includes("rgba(0,0,0,.78) 100%)"), "scrim bottom is darker");
-  assert.ok(!src.includes("rgba(0,0,0,0) 22%,rgba(0,0,0,0) 42%"), "no transparent middle band in the scrim");
-  assert.ok(src.includes("rgba(0,0,0,.65),rgba(0,0,0,.25) 70%"), "header gradient is deeper");
-});
-
-test("hero: desktop intro copy sits at the bottom-left, not centred (M2.13)", async () => {
-  const src = readFileSync(`${ROOT}adapters/web/render.ts`, "utf8");
-  // The centred 760px column sat over the coffee cup on the landscape
-  // desktop hero. On desktop the copy is now anchored to the bottom-left
-  // (left:32px, aligned with the header brand), no auto margin — and
-  // narrow (26% of the viewport) so its right edge clears the cup,
-  // which starts at ~30% of the width.
-  const desktop = src.split("@media (min-width:900px)")[1];
-  assert.ok(desktop, "desktop media query present");
-  assert.ok(desktop.includes(".hero-copy{max-width:26%;left:32px;right:auto;margin:0}"), "desktop hero copy is bottom-left and narrow");
-  assert.ok(!desktop.includes(".hero-copy{max-width:760px;margin:0 auto}"), "desktop hero copy is no longer centred");
-  assert.ok(!desktop.includes(".hero-copy{max-width:760px;left:32px"), "desktop hero copy is no longer 760px wide");
-  // Mobile is untouched: the copy still spans the full width at the bottom.
-  assert.ok(src.includes(".hero-copy{position:absolute;left:0;right:0;bottom:0"), "mobile hero copy still spans the bottom");
+  // The full-bleed hero overlay is gone; home is headline + meta +
+  // CTA + NEWS section, the hero image is an About Us banner.
+  assert.ok(!src.includes(".hero-media{"), "no full-bleed hero media");
+  assert.ok(!src.includes(".hero-copy{"), "no overlaid hero copy");
+  assert.ok(src.includes(".home-headline{margin:30px 0 16px"), "home headline block");
+  assert.ok(src.includes("font-size:34px"), "mobile headline size");
+  const desktop = src.split("@media (min-width:900px)")[1] ?? "";
+  assert.ok(desktop.includes(".home-headline{font-size:48px"), "desktop headline size");
+  assert.ok(desktop.includes(".about-hero{height:340px}"), "desktop about banner height");
+  assert.ok(src.includes(".about-hero{display:block;width:100%;height:220px;object-fit:cover"), "mobile about banner");
+  // News: one column on phones, two from the 720px breakpoint.
+  assert.ok(src.includes(".news-grid{display:grid;grid-template-columns:1fr}"), "news one column");
+  assert.ok(src.includes(".news-grid{grid-template-columns:1fr 1fr;gap:0 40px}"), "news two columns");
+  assert.ok(src.includes(".sec-label{"), "letter-spaced section label");
 });

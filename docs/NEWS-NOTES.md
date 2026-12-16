@@ -52,11 +52,12 @@ created_at, updated_at)` (migration 0008).
 
 ## Public surfaces
 
-- Showcase nav: 首页 / 关于我们 / 萃取魔法 / **新闻** / 菜单
-  (`?view=news` deep-link, same view-switch pattern; the
-  header-measurement script keeps panels clear of the taller nav).
-  The list shows date, title, summary, cover image and a 置顶 badge,
-  linking to `/news/:slug` (preserving `?lang=en`).
+- The news list lives in the homepage NEWS section (2026-12-16 home
+  redesign; the old 新闻 nav tab/view is gone, legacy `?view=news`
+  links fall back to the homepage). Showcase nav: 首页 / 关于我们 /
+  萃取魔法 / 菜单. The list shows date (· 置顶 when pinned), serif
+  title, 2-line-clamped summary and cover image, linking to
+  `/news/:slug` (preserving `?lang=en`); two columns ≥720px.
 - `GET /news/:slug` — text articles render in the site chrome with a
   back link to the news list and a language toggle; HTML articles
   serve the R2 object verbatim (404 if the object is missing).
@@ -94,7 +95,7 @@ created_at, updated_at)` (migration 0008).
 ## How to publish
 
 - **Text article**: 公告管理 → 新增公告 → fill slug/title/body,
-  tick 发布， save. It appears in the homepage 新闻 tab immediately.
+  tick 发布， save. It appears in the homepage NEWS section immediately.
 - **HTML article**: 公告管理 → 新增公告 → fill slug/title/summary,
   choose the `.html` file under 专题 HTML， tick 发布 (and 置顶 if it
   should stay on top), save. The list entry links to the page

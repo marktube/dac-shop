@@ -167,6 +167,8 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("brand.story_en", brand.brand?.story_en);
   set("brand.tagline", brand.brand?.tagline);
   set("brand.tagline_en", brand.brand?.tagline_en);
+  set("brand.headline", brand.brand?.headline);
+  set("brand.headline_en", brand.brand?.headline_en);
   set("brand.intro", brand.brand?.intro);
   set("brand.intro_en", brand.brand?.intro_en);
   set("brand.hero_image_key", brand.brand?.hero_image_key);

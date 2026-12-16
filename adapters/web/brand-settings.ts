@@ -31,12 +31,17 @@ export const BRAND_SETTINGS_FIELDS: BrandSettingsField[] = [
   { key: "brand.story_en", label: "品牌故事（英文）", maxLength: 1000, multiline: true },
   { key: "brand.tagline", label: "标语", maxLength: 200 },
   { key: "brand.tagline_en", label: "标语（英文）", maxLength: 200 },
-  { key: "brand.intro", label: "首页介绍", maxLength: 2000, multiline: true },
-  { key: "brand.intro_en", label: "首页介绍（英文）", maxLength: 2000, multiline: true },
-  { key: "brand.hero_image_key", label: "首页主图 key", maxLength: 200, imageKey: true },
+  // Homepage editorial headline (2026-12-16 home redesign); a newline
+  // in the value is a line break on the page, lines after the first
+  // render in the accent colour. Empty = fall back to the tagline.
+  { key: "brand.headline", label: "首页大标题（换行分行）", maxLength: 100, multiline: true },
+  { key: "brand.headline_en", label: "首页大标题（英文，换行分行）", maxLength: 100, multiline: true },
+  { key: "brand.intro", label: "关于我们介绍", maxLength: 2000, multiline: true },
+  { key: "brand.intro_en", label: "关于我们介绍（英文）", maxLength: 2000, multiline: true },
+  { key: "brand.hero_image_key", label: "关于我们主图 key", maxLength: 200, imageKey: true },
   {
     key: "brand.hero_image_key_desktop",
-    label: "首页主图 key（桌面横版）",
+    label: "关于我们主图 key（桌面横版）",
     maxLength: 200,
     imageKey: true,
   },
