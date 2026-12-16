@@ -312,6 +312,7 @@ const CSS = [
   ".home-meta{color:var(--soft);font-size:14px;margin:0 0 24px}",
   ".sec-label{margin:48px 0 6px;color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
   ".inner-home{display:flex;flex-direction:column;min-height:100%}",
+  ".inner-home .hero-cta{align-self:flex-start}",
   ".home-footer{display:flex;align-items:center;gap:16px;margin:auto 0 2px;padding-top:64px;color:var(--soft);font-size:13px;letter-spacing:.14em}",
   ".home-footer::before,.home-footer::after{content:'';flex:1;border-top:1px solid var(--rule)}",
   ".news-grid{display:grid;grid-template-columns:1fr}",
