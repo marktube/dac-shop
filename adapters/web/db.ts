@@ -113,6 +113,46 @@ export interface ProductLineInput {
   sort_order: number;
 }
 
+/** One announcements row (0008): a news item on the homepage. Two
+ *  kinds — a text article (body, bilingual with zh fallback) or an
+ *  HTML article (html_key names an R2 object served verbatim under a
+ *  sandbox CSP). publish_date is YYYY-MM-DD and may be backdated;
+ *  pinned floats above newer items; published = 0 is a draft. */
+export interface AnnouncementRow {
+  slug: string;
+  title: string;
+  title_en: string | null;
+  summary: string | null;
+  summary_en: string | null;
+  body: string | null;
+  body_en: string | null;
+  html_key: string | null;
+  cover_image_key: string | null;
+  pinned: number;
+  published: number;
+  publish_date: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** An announcement as written by /admin (validated by the caller).
+ *  Nullables are always set explicitly — D1/SQLite .bind() rejects
+ *  undefined. */
+export interface AnnouncementInput {
+  slug: string;
+  title: string;
+  title_en: string | null;
+  summary: string | null;
+  summary_en: string | null;
+  body: string | null;
+  body_en: string | null;
+  html_key: string | null;
+  cover_image_key: string | null;
+  pinned: number;
+  published: number;
+  publish_date: string;
+}
+
 export interface OrderItemInput {
   product_id: string;
   name_snapshot: string;
@@ -215,6 +255,20 @@ export interface ShopDb {
    *  (line_id/series/category cleared) but are never deleted.
    *  Returns false when the line does not exist. */
   deleteProductLine(line_id: string, nowMs: number): Promise<boolean>;
+  /** Announcements in display order (0008): pinned first, then
+   *  publish_date DESC, then created_at DESC. publishedOnly hides
+   *  drafts (the customer surfaces); the admin list passes false. */
+  listAnnouncements(opts?: { publishedOnly?: boolean }): Promise<AnnouncementRow[]>;
+  /** One announcement by slug, draft or published; null when absent.
+   *  Callers serving customers must check `published` themselves. */
+  getAnnouncement(slug: string): Promise<AnnouncementRow | null>;
+  /** Inserts or fully replaces an announcement (created_at is kept
+   *  on update). Returns the stored row. */
+  upsertAnnouncement(input: AnnouncementInput, nowMs: number): Promise<AnnouncementRow>;
+  /** Deletes an announcement row. Its R2 objects (html_key,
+   *  cover_image_key) are NOT deleted — storage cleanup is manual.
+   *  Returns false when the slug does not exist. */
+  deleteAnnouncement(slug: string): Promise<boolean>;
   getPickupCounter(order_date: string): Promise<number>;
   getOrderByUuid(order_uuid: string): Promise<OrderRow | null>;
   getOrderByTokenHash(token_hash: string): Promise<OrderRow | null>;
@@ -536,6 +590,11 @@ const PRODUCT_COLUMNS =
   "product_id, name, name_en, price_amount, category, series, line_id, badge, tags, " +
   "description, description_en, tags_en, badge_en, option_groups, image_key, available, listed, sort_order";
 
+/** Announcement columns, in AnnouncementRow order (0008). */
+const ANNOUNCEMENT_COLUMNS =
+  "slug, title, title_en, summary, summary_en, body, body_en, html_key, " +
+  "cover_image_key, pinned, published, publish_date, created_at, updated_at";
+
 function rowToOrder(row: Record<string, unknown>, items: OrderItemRow[]): OrderRow {
   return {
     order_uuid: String(row.order_uuid),
@@ -667,6 +726,70 @@ export class D1ShopDb implements ShopDb {
         .bind(line_id),
       this.db.prepare("DELETE FROM product_lines WHERE line_id = ?").bind(line_id),
     ]);
+    return true;
+  }
+
+  async listAnnouncements(opts?: { publishedOnly?: boolean }): Promise<AnnouncementRow[]> {
+    const where = opts?.publishedOnly ? "WHERE published = 1 " : "";
+    const { results } = await this.db
+      .prepare(
+        `SELECT ${ANNOUNCEMENT_COLUMNS} FROM announcements ${where}` +
+          "ORDER BY pinned DESC, publish_date DESC, created_at DESC, slug ASC",
+      )
+      .all<AnnouncementRow>();
+    return results;
+  }
+
+  async getAnnouncement(slug: string): Promise<AnnouncementRow | null> {
+    const row = await this.db
+      .prepare(`SELECT ${ANNOUNCEMENT_COLUMNS} FROM announcements WHERE slug = ?`)
+      .bind(slug)
+      .first<AnnouncementRow>();
+    return row ?? null;
+  }
+
+  async upsertAnnouncement(input: AnnouncementInput, nowMs: number): Promise<AnnouncementRow> {
+    await this.db
+      .prepare(
+        "INSERT INTO announcements (slug, title, title_en, summary, summary_en, body, " +
+          "body_en, html_key, cover_image_key, pinned, published, publish_date, " +
+          "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(slug) DO UPDATE SET title = excluded.title, " +
+          "title_en = excluded.title_en, summary = excluded.summary, " +
+          "summary_en = excluded.summary_en, body = excluded.body, " +
+          "body_en = excluded.body_en, html_key = excluded.html_key, " +
+          "cover_image_key = excluded.cover_image_key, pinned = excluded.pinned, " +
+          "published = excluded.published, publish_date = excluded.publish_date, " +
+          "updated_at = excluded.updated_at",
+      )
+      .bind(
+        input.slug,
+        input.title,
+        // .bind() rejects undefined — nullables arrive as null.
+        input.title_en ?? null,
+        input.summary ?? null,
+        input.summary_en ?? null,
+        input.body ?? null,
+        input.body_en ?? null,
+        input.html_key ?? null,
+        input.cover_image_key ?? null,
+        input.pinned,
+        input.published,
+        input.publish_date,
+        nowMs,
+        nowMs,
+      )
+      .run();
+    const row = await this.getAnnouncement(input.slug);
+    if (!row) throw new Error(`upsertAnnouncement: ${input.slug} vanished`);
+    return row;
+  }
+
+  async deleteAnnouncement(slug: string): Promise<boolean> {
+    const existing = await this.getAnnouncement(slug);
+    if (!existing) return false;
+    // Row only — the R2 objects (html_key / cover) stay in storage.
+    await this.db.prepare("DELETE FROM announcements WHERE slug = ?").bind(slug).run();
     return true;
   }
 
@@ -1528,6 +1651,7 @@ export class MemoryShopDb implements ShopDb {
   private readonly settings = new Map<string, string>();
   private readonly products = new Map<string, ProductRow>();
   private readonly productLines = new Map<string, ProductLineRow>();
+  private readonly announcements = new Map<string, AnnouncementRow>();
   private readonly orders = new Map<string, OrderRow>();
   private readonly tokens = new Map<string, StoredToken>();
   private readonly counters = new Map<string, number>();
@@ -1548,10 +1672,12 @@ export class MemoryShopDb implements ShopDb {
     settings?: Record<string, string>;
     products?: ProductRow[];
     productLines?: ProductLineRow[];
+    announcements?: AnnouncementRow[];
   }) {
     for (const [k, v] of Object.entries(seed?.settings ?? {})) this.settings.set(k, v);
     for (const p of seed?.products ?? []) this.products.set(p.product_id, { ...p });
     for (const l of seed?.productLines ?? []) this.productLines.set(l.line_id, { ...l });
+    for (const a of seed?.announcements ?? []) this.announcements.set(a.slug, { ...a });
   }
 
   async setSetting(key: string, value: string): Promise<void> {
@@ -1571,6 +1697,10 @@ export class MemoryShopDb implements ShopDb {
 
   addProductLine(line: ProductLineRow): void {
     this.productLines.set(line.line_id, { ...line });
+  }
+
+  addAnnouncement(announcement: AnnouncementRow): void {
+    this.announcements.set(announcement.slug, { ...announcement });
   }
 
   async getSetting(key: string): Promise<string | null> {
@@ -1631,6 +1761,52 @@ export class MemoryShopDb implements ShopDb {
     }
     this.productLines.delete(line_id);
     return true;
+  }
+
+  async listAnnouncements(opts?: { publishedOnly?: boolean }): Promise<AnnouncementRow[]> {
+    // Same order as D1ShopDb: pinned first, then publish_date DESC,
+    // created_at DESC, slug ASC as the final tie-break.
+    return [...this.announcements.values()]
+      .filter((a) => !opts?.publishedOnly || a.published === 1)
+      .sort(
+        (a, b) =>
+          b.pinned - a.pinned ||
+          b.publish_date.localeCompare(a.publish_date) ||
+          b.created_at - a.created_at ||
+          a.slug.localeCompare(b.slug),
+      )
+      .map((a) => ({ ...a }));
+  }
+
+  async getAnnouncement(slug: string): Promise<AnnouncementRow | null> {
+    const row = this.announcements.get(slug);
+    return row ? { ...row } : null;
+  }
+
+  async upsertAnnouncement(input: AnnouncementInput, nowMs: number): Promise<AnnouncementRow> {
+    const existing = this.announcements.get(input.slug);
+    const row: AnnouncementRow = {
+      slug: input.slug,
+      title: input.title,
+      title_en: input.title_en ?? null,
+      summary: input.summary ?? null,
+      summary_en: input.summary_en ?? null,
+      body: input.body ?? null,
+      body_en: input.body_en ?? null,
+      html_key: input.html_key ?? null,
+      cover_image_key: input.cover_image_key ?? null,
+      pinned: input.pinned,
+      published: input.published,
+      publish_date: input.publish_date,
+      created_at: existing?.created_at ?? nowMs,
+      updated_at: nowMs,
+    };
+    this.announcements.set(input.slug, row);
+    return { ...row };
+  }
+
+  async deleteAnnouncement(slug: string): Promise<boolean> {
+    return this.announcements.delete(slug);
   }
 
   async getPickupCounter(order_date: string): Promise<number> {

@@ -15,7 +15,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 
 function env() {
   const db = new DatabaseSync(":memory:");
-  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql", "0007_product_lines.sql"]) {
+  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql", "0007_product_lines.sql", "0008_announcements.sql"]) {
     db.exec(readFileSync(`${ROOT}migrations/${m}`, "utf8"));
   }
   db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
@@ -53,4 +53,29 @@ test("router: unauthenticated /manager redirects to /manager/join", async () => 
   const res = await worker.fetch(new Request("https://shop.test/manager"), env() as never);
   assert.equal(res.status, 302);
   assert.equal(res.headers.get("location"), "/manager/join");
+});
+
+test("router: /news/:slug renders through the Worker entry point (0008)", async () => {
+  const db = new DatabaseSync(":memory:");
+  for (const m of ["0001_schema.sql", "0002_m2_ordering.sql", "0003_m2_3_i18n.sql", "0004_m6_ai.sql", "0005_m8_listed.sql", "0006_manager_role.sql", "0007_product_lines.sql", "0008_announcements.sql"]) {
+    db.exec(readFileSync(`${ROOT}migrations/${m}`, "utf8"));
+  }
+  db.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
+  db.prepare(
+    "INSERT INTO announcements (slug, title, body, pinned, published, publish_date, created_at, updated_at) " +
+      "VALUES (?, ?, ?, 1, 1, ?, ?, ?)",
+  ).run("founding-story", "建站与试营业", "第一篇公告。", "2026-12-02", 1, 1);
+  const res = await worker.fetch(
+    new Request("https://shop.test/news/founding-story"),
+    { DB: new SqliteD1(db) } as never,
+  );
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /建站与试营业/);
+  assert.match(html, /第一篇公告。/);
+  const missing = await worker.fetch(
+    new Request("https://shop.test/news/no-such-post"),
+    { DB: new SqliteD1(db) } as never,
+  );
+  assert.equal(missing.status, 404);
 });

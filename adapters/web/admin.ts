@@ -2,9 +2,10 @@
 // All routes fail closed: without a valid, unexpired, unrevoked session
 // the HTML pages redirect to /admin/login and the JSON APIs answer 401.
 // Roles: owner (everything), staff (orders list/detail + status moves
-// only — menu, settings, staff codes and the status page are owner-only),
-// and manager / 产品经理 (menu only — products, sold-out, delist, image
-// upload; no orders, settings, staff codes or status page). Each role
+// only — menu, news, settings, staff codes and the status page are
+// owner/manager only), and manager / 产品经理 (menu + news — products,
+// sold-out, delist, image upload, announcements; no orders, settings,
+// staff codes or status page). Each role
 // has its own area: /admin, /staff, /manager; a session visiting another
 // role's HTML area is redirected to its own home (§9.3).
 // Login is a form POST (no CSRF token yet — there is no authenticated
@@ -42,6 +43,7 @@ import {
   PayStatusError,
   PaymentRequiredError,
   shopDateString,
+  type AnnouncementInput,
   type OrderRow,
   type ProductInput,
   type ProductLineInput,
@@ -54,8 +56,10 @@ import { loadShopConfig, type ShopConfig } from "./config.ts";
 import { BRAND_SETTINGS_FIELDS, validateBrandFieldValue } from "./brand-settings.ts";
 import { deliverPendingAlerts, type FetchFn } from "../notify/wecom.ts";
 import {
+  HTML_UPLOAD_MAX_BYTES,
   IMAGE_UPLOAD_MAX_BYTES,
   UPLOADABLE_IMAGE_TYPES,
+  htmlUploadKey,
   imageUploadKey,
   randomHex12,
   type R2UploadBucketLike,
@@ -64,6 +68,7 @@ import { renderErrorPage, ORDER_STATUS_LABELS } from "./render.ts";
 import {
   renderAdminLogin,
   renderAdminMenu,
+  renderAdminNews,
   renderAdminOrderDetail,
   renderAdminOrders,
   renderAdminSettings,
@@ -275,8 +280,12 @@ export async function handleAdminRequest(
 
   // Each role has its own HTML area: a session visiting another role's
   // area is sent home instead of being shown a 403 page. (APIs keep
-  // their own per-endpoint 403s below.)
+  // their own per-endpoint 403s below.) The news page exists in both
+  // the owner and manager areas (0008), so those two cross-redirect
+  // to each other's copy instead of home; staff still go home.
   if (!isApi) {
+    if (path === "/admin/news" && isManager) return redirect("/manager/news");
+    if (path === "/manager/news" && isOwner) return redirect("/admin/news");
     if (path.startsWith("/admin") && !isOwner) return redirect(home);
     if ((path === "/staff" || path.startsWith("/staff/")) && authed.session.role !== "staff") {
       return redirect(home);
@@ -332,10 +341,11 @@ export async function handleAdminRequest(
     if (method === "GET" && path === "/staff") {
       return ordersList("/staff");
     }
-    // The manager area IS the menu page: view/create/edit products,
-    // sold-out toggle, delist/relist, image upload. Nothing else lives
-    // here — orders, settings and status are other roles' areas and the
-    // area redirect above already sent those sessions home.
+    // The manager area is the menu page plus the news page (0008):
+    // view/create/edit products, sold-out toggle, delist/relist,
+    // image upload, announcements. Nothing else lives here — orders,
+    // settings and status are other roles' areas and the area
+    // redirect above already sent those sessions home.
     if (method === "GET" && path === "/manager") {
       const products = await db.listProducts();
       const lines = await db.listProductLines();
@@ -346,6 +356,20 @@ export async function handleAdminRequest(
       const products = await db.listProducts();
       const lines = await db.listProductLines();
       return htmlResponse(renderAdminMenu(ctx, products, lines));
+    }
+    // News management (0008): same page in the owner area
+    // (/admin/news) and the manager area (/manager/news); the area
+    // redirect above keeps staff out and cross-redirects owner and
+    // manager to their own copy.
+    if (method === "GET" && path === "/admin/news") {
+      const announcements = await db.listAnnouncements();
+      return htmlResponse(renderAdminNews(ctx, announcements));
+    }
+    if (method === "GET" && path === "/manager/news") {
+      const announcements = await db.listAnnouncements();
+      return htmlResponse(
+        renderAdminNews(pageContext(config, authed, env, "/manager"), announcements),
+      );
     }
     if (method === "GET" && path === "/admin/settings") {
       if (!isOwner) return htmlResponse(renderErrorPage(config, 403, `${roleLabel(authed.session.role)}账号没有设置权限`), 403);
@@ -407,6 +431,22 @@ export async function handleAdminRequest(
       return await handleImageUpload(request, env);
     }
 
+    // --- HTML upload (multipart, not JSON) ----------------------------
+    // POST /api/admin/upload-html (0008): one standalone .html file for
+    // an HTML announcement, owner + manager. Same CSRF-via-header
+    // shape as upload-image. The file is stored under announcements/
+    // and only ever served via /news/:slug under a sandbox CSP.
+    if (isApi && method === "POST" && path === "/api/admin/upload-html") {
+      if (!isOwner && !isManager) {
+        return errorJson("FORBIDDEN", `${roleLabel(authed.session.role)}账号没有公告管理权限`, 403);
+      }
+      const headerToken = request.headers.get("x-csrf-token") ?? "";
+      if (!verifyCsrfToken(authed.rawToken, headerToken)) {
+        return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
+      }
+      return await handleHtmlUpload(request, env);
+    }
+
     // --- JSON APIs (CSRF required on POST) --------------------------------
     if (isApi && method === "POST") {
       let body: unknown = null;
@@ -428,7 +468,7 @@ export async function handleAdminRequest(
       // its rejection, so a server error escapes as a raw Worker 1101
       // (non-JSON) and the admin page can only show "网络异常，请重试".
       // Awaiting here routes it through the JSON 500 below instead.
-      return await handleAdminApi(path, db, env, authed, body, nowMs);
+      return await handleAdminApi(path, db, env, authed, body, nowMs, config);
     }
     if (method === "GET" && path === "/api/admin/orders") {
       // The manager never sees orders — not the list, not the poll feed.
@@ -594,6 +634,7 @@ async function handleAdminApi(
   authed: AuthedSession,
   body: unknown,
   nowMs: number,
+  config: ShopConfig,
 ): Promise<Response> {
   const isOwner = authed.session.role === "owner";
   const isManager = authed.session.role === "manager";
@@ -736,6 +777,28 @@ async function handleAdminApi(
     if (!canMenu) return menuForbidden;
     const deleted = await db.deleteProductLine(lineDeleteMatch[1] as string, nowMs);
     if (!deleted) return errorJson("LINE_NOT_FOUND", "产品线不存在", 404);
+    return jsonResponse({ ok: true });
+  }
+
+  // Announcements (0008): owner + manager publish, staff never.
+  // POST /api/admin/announcements creates or updates (slug in the
+  // body; create: true makes a slug collision a 409 instead of an
+  // overwrite); POST /api/admin/announcements/:slug/delete deletes
+  // the row (its R2 objects stay in storage).
+  const newsForbidden = errorJson(
+    "FORBIDDEN",
+    `${roleLabel(authed.session.role)}账号没有公告管理权限`,
+    403,
+  );
+  if (path === "/api/admin/announcements") {
+    if (!canMenu) return newsForbidden;
+    return handleAnnouncementUpsert(db, b, nowMs, config);
+  }
+  const announcementDeleteMatch = /^\/api\/admin\/announcements\/([a-z0-9-]+)\/delete$/.exec(path);
+  if (announcementDeleteMatch) {
+    if (!canMenu) return newsForbidden;
+    const deleted = await db.deleteAnnouncement(announcementDeleteMatch[1] as string);
+    if (!deleted) return errorJson("ANNOUNCEMENT_NOT_FOUND", "公告不存在", 404);
     return jsonResponse({ ok: true });
   }
 
@@ -1098,6 +1161,163 @@ async function handleProductLineUpsert(
     },
     existing ? 200 : 201,
   );
+}
+
+/** POST /api/admin/announcements (0008): create or update a news
+ *  announcement. slug is the URL name (same pattern as product_id);
+ *  the add form sends create: true so a slug collision is a 409
+ *  instead of silently overwriting the existing article. Optional
+ *  fields follow the product _en absent-vs-empty rule: absent
+ *  preserves the stored value, present-but-empty clears it — the
+ *  admin form always sends every field, so clearing works there,
+ *  while partial API updates never wipe copy they didn't mention. */
+async function handleAnnouncementUpsert(
+  db: ShopDb,
+  b: Record<string, unknown>,
+  nowMs: number,
+  config: ShopConfig,
+): Promise<Response> {
+  if (typeof b.slug !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(b.slug)) {
+    return errorJson(
+      "INVALID_REQUEST",
+      "slug 只能是小写字母、数字与连字符，且以字母或数字开头",
+      400,
+    );
+  }
+  const slug = b.slug;
+  const existing = await db.getAnnouncement(slug);
+  if (b.create === true && existing) {
+    return errorJson("ANNOUNCEMENT_EXISTS", "这个 slug 已被占用，请换一个", 409);
+  }
+  type TextResult = { value: string | null } | { error: string };
+  const optText = (key: string, maxLength: number, existingValue: string | null): TextResult => {
+    if (!(key in b)) return { value: existingValue };
+    const raw = b[key];
+    if (raw === null) return { value: null };
+    if (typeof raw !== "string") return { error: `${key} 必须是字符串` };
+    const trimmed = raw.trim();
+    if (trimmed.length > maxLength) return { error: `${key} 最多 ${maxLength} 个字符` };
+    return { value: trimmed === "" ? null : trimmed };
+  };
+  const title = optText("title", 200, existing?.title ?? null);
+  if ("error" in title) return errorJson("INVALID_REQUEST", title.error, 400);
+  if (!title.value) return errorJson("INVALID_REQUEST", "公告标题不能为空", 400);
+  const titleEn = optText("title_en", 200, existing?.title_en ?? null);
+  if ("error" in titleEn) return errorJson("INVALID_REQUEST", titleEn.error, 400);
+  const summary = optText("summary", 500, existing?.summary ?? null);
+  if ("error" in summary) return errorJson("INVALID_REQUEST", summary.error, 400);
+  const summaryEn = optText("summary_en", 500, existing?.summary_en ?? null);
+  if ("error" in summaryEn) return errorJson("INVALID_REQUEST", summaryEn.error, 400);
+  const body = optText("body", 20000, existing?.body ?? null);
+  if ("error" in body) return errorJson("INVALID_REQUEST", body.error, 400);
+  const bodyEn = optText("body_en", 20000, existing?.body_en ?? null);
+  if ("error" in bodyEn) return errorJson("INVALID_REQUEST", bodyEn.error, 400);
+  const htmlKey = optText("html_key", 200, existing?.html_key ?? null);
+  if ("error" in htmlKey) return errorJson("INVALID_REQUEST", htmlKey.error, 400);
+  if (htmlKey.value !== null && !/^announcements\/[A-Za-z0-9._-]+\.html$/.test(htmlKey.value)) {
+    return errorJson("INVALID_REQUEST", "html_key 必须是 announcements/ 下的 .html 存储 key", 400);
+  }
+  const coverImageKey = optText("cover_image_key", 200, existing?.cover_image_key ?? null);
+  if ("error" in coverImageKey) return errorJson("INVALID_REQUEST", coverImageKey.error, 400);
+  if (
+    coverImageKey.value !== null &&
+    !/^images\/[A-Za-z0-9._-]+$/.test(coverImageKey.value)
+  ) {
+    return errorJson("INVALID_REQUEST", "cover_image_key 必须是 images/ 下的存储 key", 400);
+  }
+  const flag = (key: string, existingValue: number): { value: number } | { error: string } => {
+    if (!(key in b)) return { value: existingValue };
+    const raw = b[key];
+    if (raw === true || raw === 1) return { value: 1 };
+    if (raw === false || raw === 0) return { value: 0 };
+    return { error: `${key} 只能是 true/false 或 0/1` };
+  };
+  const pinned = flag("pinned", existing?.pinned ?? 0);
+  if ("error" in pinned) return errorJson("INVALID_REQUEST", pinned.error, 400);
+  const published = flag("published", existing?.published ?? 0);
+  if ("error" in published) return errorJson("INVALID_REQUEST", published.error, 400);
+  let publishDate: string;
+  if (!("publish_date" in b) || b.publish_date === null || b.publish_date === "") {
+    publishDate = existing?.publish_date ?? shopDateString(nowMs, config.timezone);
+  } else if (
+    typeof b.publish_date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(b.publish_date) ||
+    !isValidDateString(b.publish_date)
+  ) {
+    return errorJson("INVALID_REQUEST", "publish_date 必须是有效的 YYYY-MM-DD 日期", 400);
+  } else {
+    publishDate = b.publish_date;
+  }
+  if (published.value === 1 && !body.value && !htmlKey.value) {
+    return errorJson("INVALID_REQUEST", "已发布的公告需要正文或专题 HTML，先填好再发布", 400);
+  }
+  const input: AnnouncementInput = {
+    slug,
+    title: title.value,
+    title_en: titleEn.value,
+    summary: summary.value,
+    summary_en: summaryEn.value,
+    body: body.value,
+    body_en: bodyEn.value,
+    html_key: htmlKey.value,
+    cover_image_key: coverImageKey.value,
+    pinned: pinned.value,
+    published: published.value,
+    publish_date: publishDate,
+  };
+  const row = await db.upsertAnnouncement(input, nowMs);
+  return jsonResponse(
+    {
+      slug: row.slug,
+      title: row.title,
+      title_en: row.title_en,
+      summary: row.summary,
+      summary_en: row.summary_en,
+      html_key: row.html_key,
+      cover_image_key: row.cover_image_key,
+      pinned: row.pinned,
+      published: row.published,
+      publish_date: row.publish_date,
+    },
+    existing ? 200 : 201,
+  );
+}
+
+/** True when a YYYY-MM-DD string is a real calendar date
+ *  (2026-02-30 is not). Round-trips through Date.UTC. */
+function isValidDateString(s: string): boolean {
+  const [y, m, d] = s.split("-").map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** POST /api/admin/upload-html (0008): one standalone .html file ->
+ *  R2 under announcements/, returns the html_key the announcement
+ *  form then includes in its create/update body. Owner + manager +
+ *  CSRF are checked by the caller (handleAdminRequest). The stored
+ *  page is only ever served via /news/:slug under a sandbox CSP. */
+async function handleHtmlUpload(request: Request, env: AdminEnv): Promise<Response> {
+  if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "文件存储未配置", 503);
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
+  }
+  const file = form.get("file");
+  if (!(file instanceof File)) return errorJson("INVALID_REQUEST", "请选择一个 HTML 文件", 400);
+  if (!/\.html$/i.test(file.name)) {
+    return errorJson("INVALID_HTML", "只支持 .html 文件", 400);
+  }
+  if (file.size === 0) return errorJson("INVALID_HTML", "文件为空", 400);
+  if (file.size > HTML_UPLOAD_MAX_BYTES) {
+    return errorJson("HTML_TOO_LARGE", "HTML 文件不能超过 5 MB", 400);
+  }
+  const key = htmlUploadKey(file.name, randomHex12());
+  await env.assets.put(key, await file.arrayBuffer(), {
+    httpMetadata: { contentType: "text/html; charset=utf-8" },
+  });
+  return jsonResponse({ html_key: key });
 }
 
 /** POST /api/admin/upload-image (M8): one image file -> R2, returns the

@@ -79,6 +79,15 @@ export default {
     if (url.pathname.startsWith("/a/")) {
       return handleAnswerRequest(request, db, aiOpts);
     }
+    // News articles (0008) are public storefront pages. Routed
+    // explicitly (not left to the fallthrough below) so the path is
+    // covered by a router-level test — the /staff 404 lesson.
+    if (url.pathname.startsWith("/news/")) {
+      return handleWebRequest(request, db, {
+        assets: env.ASSETS as R2BucketLike | undefined,
+        turnstileSecret: env.TURNSTILE_SECRET_KEY,
+      });
+    }
     // Every non-owner area must route here too — the /staff move once
     // shipped handler-level and still 404d live because this condition
     // only listed /admin. /manager joins the same list, with a

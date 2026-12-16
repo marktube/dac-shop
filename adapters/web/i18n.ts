@@ -65,6 +65,14 @@ export interface UiStrings {
   navMenu: string;
   /** Showcase nav for the "萃取魔法" view (M2.7), right of 关于我们. */
   navMagic: string;
+  /** Showcase nav + heading for the news view (0008), right of 萃取魔法. */
+  navNews: string;
+  /** Badge on a pinned announcement in the news list (0008). */
+  newsPinned: string;
+  /** News list empty state (0008). */
+  newsEmpty: string;
+  /** Back link on a text announcement page (0008). */
+  newsBack: string;
   /** CTA to the order page (M2.3, / has no ordering of its own). */
   orderNow: string;
   decreaseAria: string;
@@ -119,6 +127,10 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navTeam: "关于我们",
     navMenu: "菜单",
     navMagic: "萃取魔法",
+    navNews: "新闻",
+    newsPinned: "置顶",
+    newsEmpty: "暂无公告。",
+    newsBack: "← 回新闻列表",
     orderNow: "去点单",
     decreaseAria: "减一杯",
     increaseAria: "加一杯",
@@ -168,6 +180,10 @@ export const UI: Readonly<Record<Lang, UiStrings>> = {
     navTeam: "About Us",
     navMenu: "Menu",
     navMagic: "Brewing Magic",
+    navNews: "News",
+    newsPinned: "Pinned",
+    newsEmpty: "No announcements yet.",
+    newsBack: "← Back to news",
     orderNow: "Order now",
     decreaseAria: "One fewer cup",
     increaseAria: "One more cup",

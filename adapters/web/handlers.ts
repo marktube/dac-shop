@@ -2,7 +2,8 @@
 // Pure request/response logic over the ShopDb interface — no direct D1
 // calls here, so the same handlers run in the Worker (D1ShopDb) and in
 // tests (MemoryShopDb). Routes mounted here: GET /, /order, /api/menu,
-// POST /api/orders, GET /o/:token, GET /assets/*, GET /__health.
+// POST /api/orders, GET /o/:token, GET /news/:slug, GET /assets/*,
+// GET /__health.
 // The public customer cancel (POST /api/orders/:uuid/cancel) was removed
 // 2026-12-04: customers cancel only via the shop (owner/staff in /admin).
 // The route below answers 410 Gone so a client can tell it was
@@ -43,6 +44,7 @@ import { parseLang } from "./i18n.ts";
 import {
   displayProducts,
   parseShowcaseView,
+  renderAnnouncementPage,
   renderErrorPage,
   renderLookupPage,
   renderOrderPage,
@@ -457,12 +459,49 @@ export async function handleWebRequest(
       const config = await loadShopConfig(db);
       const rows = await db.listListedProducts();
       const lines = await db.listProductLines();
+      const announcements = await db.listAnnouncements({ publishedOnly: true });
       const products = displayProducts(rows);
       // Bilingual showcase (M2.3): ?lang=en renders the English page;
-      // ?view=team|menu opens that view initially (default: intro hero).
+      // ?view=team|magic|news|menu opens that view initially (default:
+      // intro hero).
       const lang = parseLang(url.searchParams.get("lang"));
       const view = parseShowcaseView(url.searchParams.get("view"));
-      return htmlResponse(renderShowcasePage(config, products, { lang, view, lines }));
+      return htmlResponse(
+        renderShowcasePage(config, products, { lang, view, lines, announcements }),
+      );
+    }
+    // News article (0008): a published text announcement renders in
+    // the site chrome; an HTML announcement serves its uploaded page
+    // verbatim under a sandbox CSP (opaque origin — its scripts run
+    // but cannot touch site cookies or storage). Drafts and unknown
+    // slugs are 404, indistinguishable from each other.
+    const newsMatch = /^\/news\/([a-z0-9][a-z0-9-]*)$/.exec(path);
+    if (method === "GET" && newsMatch) {
+      const announcement = await db.getAnnouncement(newsMatch[1] as string);
+      if (!announcement || announcement.published !== 1) {
+        const config = await loadShopConfig(db);
+        return htmlResponse(renderErrorPage(config, 404, "这个页面不存在"), 404);
+      }
+      if (announcement.html_key) {
+        const object = opts.assets ? await opts.assets.get(announcement.html_key) : null;
+        if (!object) {
+          const config = await loadShopConfig(db);
+          return htmlResponse(renderErrorPage(config, 404, "这个页面不存在"), 404);
+        }
+        return new Response(object.body, {
+          status: 200,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "content-length": String(object.size),
+            "content-security-policy": "sandbox allow-scripts",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+          },
+        });
+      }
+      const config = await loadShopConfig(db);
+      const lang = parseLang(url.searchParams.get("lang"));
+      return htmlResponse(renderAnnouncementPage(config, announcement, lang));
     }
     if (method === "GET" && path === "/order") {
       const config = await loadShopConfig(db);

@@ -5,7 +5,7 @@
 // never shows a customer name or contact details (§6.1 — items/status
 // only; the pickup number is display-only, never a credential).
 
-import type { OrderRow, ProductLineRow, ProductRow } from "./db.ts";
+import type { AnnouncementRow, OrderRow, ProductLineRow, ProductRow } from "./db.ts";
 import type { ShopConfig } from "./config.ts";
 import { formatAmount, FULFILLMENT_MODE_LABELS, FULFILLMENT_MODE_LABELS_EN } from "./config.ts";
 import { toggleHref, ui, type Lang } from "./i18n.ts";
@@ -313,6 +313,17 @@ const CSS = [
   ".menu-row h3{margin:0 0 2px;font-size:16px}",
   ".menu-row .sub{color:#999;font-size:12px}",
   ".menu-row .desc{color:#666;font-size:13px;line-height:1.5;margin:4px 0}",
+  // ---- News list + text article (0008) ----
+  ".news-item{display:block;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:14px;margin:10px 0;text-decoration:none;color:#222}",
+  ".news-item img{width:100%;height:180px;object-fit:cover;border-radius:8px;display:block;margin-bottom:10px}",
+  ".news-item .news-meta{color:#999;font-size:12px;margin-bottom:4px}",
+  ".news-item h3{margin:0 0 4px;font-size:17px}",
+  ".news-item .news-summary{color:#666;font-size:14px;line-height:1.6;margin:0}",
+  ".news-pin{display:inline-block;background:#f3e3c8;color:#7a4d16;border-radius:4px;font-size:12px;padding:1px 6px;margin-left:6px;vertical-align:2px}",
+  ".article h2{margin:0 0 6px;font-size:22px;line-height:1.35}",
+  ".article .news-meta{color:#999;font-size:13px;margin:0 0 14px}",
+  ".article img.cover{width:100%;border-radius:10px;display:block;margin-bottom:14px}",
+  ".article p{font-size:15px;line-height:1.8;color:#333;margin:10px 0}",
   // ---- Responsive (M2.4) ----
   // Phone: the header wraps to two rows (brand on top, nav below on its
   // own row, left-aligned); the panel's top padding (112px) clears the
@@ -361,11 +372,20 @@ export function pageShell(config: ShopConfig, title: string, body: string, extra
 }
 
 /** Showcase view ids (M2.3): intro = hero, team, menu. M2.7 adds magic
- *  ("萃取魔法", Flair Go photo + intro). Anything else is intro. */
-export type ShowcaseView = "intro" | "team" | "magic" | "menu";
+ *  ("萃取魔法", Flair Go photo + intro). 0008 adds news （新闻公告）.
+ *  Anything else is intro. */
+export type ShowcaseView = "intro" | "team" | "magic" | "news" | "menu";
 
 export function parseShowcaseView(raw: string | null | undefined): ShowcaseView {
-  return raw === "team" ? "team" : raw === "magic" ? "magic" : raw === "menu" ? "menu" : "intro";
+  return raw === "team"
+    ? "team"
+    : raw === "magic"
+      ? "magic"
+      : raw === "news"
+        ? "news"
+        : raw === "menu"
+          ? "menu"
+          : "intro";
 }
 
 function heroHtml(config: ShopConfig, lang: Lang): string {
@@ -490,6 +510,35 @@ function magicHtml(config: ShopConfig, lang: Lang): string {
   return parts.join("");
 }
 
+/** News list (0008): published announcements in display order (pinned
+ *  first — the DB layer sorts), each a card linking to /news/:slug.
+ *  English title/summary fall back to the Chinese text. The caller
+ *  passes published rows only; drafts never reach this renderer. */
+function newsListHtml(announcements: readonly AnnouncementRow[], lang: Lang): string {
+  const t = ui(lang);
+  if (announcements.length === 0) {
+    return `<p class="center muted">${esc(t.newsEmpty)}</p>`;
+  }
+  return announcements
+    .map((a) => {
+      const title = lang === "en" ? (a.title_en ?? a.title) : a.title;
+      const summary = lang === "en" ? (a.summary_en ?? a.summary) : a.summary;
+      const href = `/news/${esc(a.slug)}${lang === "en" ? "?lang=en" : ""}`;
+      return (
+        `<a class="news-item" href="${href}">` +
+        (a.cover_image_key
+          ? `<img src="/assets/${esc(a.cover_image_key)}" alt="${esc(title)}" loading="lazy">`
+          : "") +
+        `<div class="news-meta">${esc(a.publish_date)}` +
+        (a.pinned === 1 ? `<span class="news-pin">${esc(t.newsPinned)}</span>` : "") +
+        `</div><h3>${esc(title)}</h3>` +
+        (summary ? `<p class="news-summary">${esc(summary)}</p>` : "") +
+        `</a>`
+      );
+    })
+    .join("");
+}
+
 /** View-switch script for the showcase (M2.3): click a nav button and
  *  the stage swaps views in place — no scroll, no reload. The hero +
  *  intro view is the server-rendered default, so with JS off the page
@@ -545,12 +594,18 @@ function showcaseScriptHtml(): string {
 /** Single-screen showcase (`/`, M2.3, SEM-style): a full-bleed hero with
  *  the café intro overlaid, a top bar with the logo + shop names on the
  *  left and view tabs on the right. Clicking a tab swaps the stage
- *  between intro / team / magic / menu — no page scroll. Ordering lives only on
+ *  between intro / team / magic / news / menu — no page scroll. Ordering lives only on
  *  /order; this page has no cart, no checkout form and no order JS. */
 export function renderShowcasePage(
   config: ShopConfig,
   products: readonly DisplayProduct[],
-  opts: { lang?: Lang; view?: ShowcaseView; lines?: readonly DisplayProductLine[] },
+  opts: {
+    lang?: Lang;
+    view?: ShowcaseView;
+    lines?: readonly DisplayProductLine[];
+    /** Published announcements for the news view (0008). */
+    announcements?: readonly AnnouncementRow[];
+  },
 ): string {
   const lang: Lang = opts.lang ?? "zh";
   const view: ShowcaseView = opts.view ?? "intro";
@@ -585,6 +640,7 @@ export function renderShowcasePage(
     navBtn("intro", t.navHome) +
     navBtn("team", t.navTeam) +
     navBtn("magic", t.navMagic) +
+    navBtn("news", t.navNews) +
     navBtn("menu", t.navMenu) +
     `<a class="nav-link order-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
     `<a class="nav-link lang" id="lang-toggle" data-lang-base="${esc(langBase)}" href="${esc(langHref)}">${esc(t.toggleLabel)}</a>` +
@@ -634,8 +690,14 @@ export function renderShowcasePage(
     magicHtml(config, lang) +
     `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
     `</div></div></section>`;
+  const newsView =
+    `<section class="showcase-view" id="view-news"${view === "news" ? "" : " hidden"}>` +
+    `<div class="view-panel"><div class="inner"><h2>${esc(t.navNews)}</h2>` +
+    newsListHtml(opts.announcements ?? [], lang) +
+    `<p class="center"><a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a></p>` +
+    `</div></div></section>`;
   const body =
-    `<div class="showcase">${header}${introView}${teamView}${magicView}${menuView}</div>` +
+    `<div class="showcase">${header}${introView}${teamView}${magicView}${newsView}${menuView}</div>` +
     showcaseScriptHtml();
   return pageShell(config, brandName, body, "", "", lang, "showcase");
 }
@@ -980,4 +1042,41 @@ export function renderErrorPage(config: ShopConfig, status: number, message: str
     `<main><section class="card center"><h3>${status}</h3><p>${esc(message)}</p>` +
     `<p><a href="/">回首页</a></p></section></main>`;
   return pageShell(config, String(status), body);
+}
+
+/** Text announcement page (/news/:slug, 0008) in the site chrome.
+ *  The body is plain text: blank lines split paragraphs, single
+ *  newlines become <br>, and everything is escaped — announcement
+ *  bodies can never inject markup (rich pages are the HTML kind,
+ *  served verbatim under a sandbox CSP instead). English title/body
+ *  fall back to the Chinese text. */
+export function renderAnnouncementPage(
+  config: ShopConfig,
+  announcement: AnnouncementRow,
+  lang: Lang = "zh",
+): string {
+  const t = ui(lang);
+  const title = lang === "en" ? (announcement.title_en ?? announcement.title) : announcement.title;
+  const text = lang === "en" ? (announcement.body_en ?? announcement.body) : announcement.body;
+  const paragraphs = (text ?? "")
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "")
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  const backHref = `/?view=news${lang === "en" ? "&lang=en" : ""}`;
+  const body =
+    heroHtml(config, lang) +
+    `<a class="lang-toggle" href="${esc(toggleHref(`/news/${announcement.slug}`, lang))}">${esc(t.toggleLabel)}</a>` +
+    `<main><section class="card article">` +
+    `<h2>${esc(title)}` +
+    (announcement.pinned === 1 ? `<span class="news-pin">${esc(t.newsPinned)}</span>` : "") +
+    `</h2><p class="news-meta">${esc(announcement.publish_date)}</p>` +
+    (announcement.cover_image_key
+      ? `<img class="cover" src="/assets/${esc(announcement.cover_image_key)}" alt="${esc(title)}">`
+      : "") +
+    paragraphs +
+    `<p><a href="${esc(backHref)}">${esc(t.newsBack)}</a></p>` +
+    `</section></main>`;
+  return pageShell(config, title, body, "", "", lang);
 }

@@ -12,7 +12,8 @@ import { esc, ORDER_EVENT_LABELS, ORDER_STATUS_LABELS, PAY_STATUS_LABELS, pageSh
 import { formatAmount, FULFILLMENT_MODE_LABELS } from "./config.ts";
 import { BRAND_SETTINGS_FIELDS } from "./brand-settings.ts";
 import type { ShopConfig } from "./config.ts";
-import type { ConfirmedPayment, OrderEventRow, OrderRow, ProductLineRow, ProductRow } from "./db.ts";
+import { shopDateString } from "./db.ts";
+import type { AnnouncementRow, ConfirmedPayment, OrderEventRow, OrderRow, ProductLineRow, ProductRow } from "./db.ts";
 
 export interface AdminPageContext {
   config: ShopConfig;
@@ -58,7 +59,7 @@ const ADMIN_CSS = [
   ".btn:disabled{background:#bbb;border-color:#bbb}",
   ".btn-row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}",
   "form.admin label{display:block;font-size:14px;margin:10px 0 4px}",
-  "form.admin input[type=text],form.admin input[type=number],form.admin input[type=password],form.admin textarea,form.admin select{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px;font-size:15px}",
+  "form.admin input[type=text],form.admin input[type=number],form.admin input[type=password],form.admin input[type=date],form.admin textarea,form.admin select{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px;font-size:15px}",
   "form.admin textarea{min-height:90px;font-family:monospace}",
   ".error{color:#b3261e;font-size:14px;margin:8px 0}",
   ".ok{color:#2c6b34;font-size:14px;margin:8px 0}",
@@ -66,6 +67,8 @@ const ADMIN_CSS = [
   "details.product summary{cursor:pointer;font-weight:700}",
   "details.line{margin:10px 0}",
   "details.line summary{cursor:pointer;font-weight:700}",
+  "details.news{margin:10px 0}",
+  "details.news summary{cursor:pointer;font-weight:700}",
   ".kv-table{width:100%;border-collapse:collapse;background:#fff;font-size:14px}",
   ".kv-table td{border-bottom:1px solid #eee;padding:8px 6px;vertical-align:top;word-break:break-all}",
   ".kv-table td:first-child{color:#777;white-space:nowrap}",
@@ -75,7 +78,7 @@ const ADMIN_CSS = [
 function navHtml(ctx: AdminPageContext, active: string): string {
   const base = areaBase(ctx);
   // Each area shows only its own links — the staff area (/staff) only
-  // orders, the manager area (/manager) only the menu; menu, settings
+  // orders, the manager area (/manager) the menu and news; settings
   // and status live in the owner area and other roles are redirected
   // there anyway. Links are built off the area base so a role's page
   // never points at another area (and vice versa).
@@ -83,10 +86,12 @@ function navHtml(ctx: AdminPageContext, active: string): string {
     base === "/staff"
       ? `<a href="/staff"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>`
       : base === "/manager"
-        ? `<a href="/manager"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>`
+        ? `<a href="/manager"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
+          `<a href="/manager/news"${active === "news" ? " style='font-weight:700'" : ""}>公告</a>`
         : ctx.role === "owner"
           ? `<a href="/admin"${active === "orders" ? " style='font-weight:700'" : ""}>订单</a>` +
             `<a href="/admin/menu"${active === "menu" ? " style='font-weight:700'" : ""}>菜单</a>` +
+            `<a href="/admin/news"${active === "news" ? " style='font-weight:700'" : ""}>公告</a>` +
             `<a href="/admin/settings"${active === "settings" ? " style='font-weight:700'" : ""}>设置</a>` +
             `<a href="/admin/status"${active === "status" ? " style='font-weight:700'" : ""}>状态</a>`
           : `<a href="/admin" style="font-weight:700">订单</a>`;
@@ -236,7 +241,7 @@ export function renderAdminOrders(
         `<div class="btn-row"><button class="btn" type="button" id="issue-staff-code">生成加入码</button></div>` +
         `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>` +
         `<details><summary>产品经理加入码</summary>` +
-        `<p class="muted">生成一个 8 位一次性码，产品经理在 10 分钟内到 <code>/manager/join</code> 输入即可进入产品经理模式（只能查看和修改菜单，不能看单、改设置）。码只显示一次，过期或用过就作废。</p>` +
+        `<p class="muted">生成一个 8 位一次性码，产品经理在 10 分钟内到 <code>/manager/join</code> 输入即可进入产品经理模式（只能查看和修改菜单、发布公告，不能看单、改设置）。码只显示一次，过期或用过就作废。</p>` +
         `<div class="btn-row"><button class="btn" type="button" id="issue-manager-code">生成加入码</button></div>` +
         `<div class="ok" id="manager-code-ok"></div><div class="error" id="manager-code-error" role="alert"></div></details>`
       : "");
@@ -671,6 +676,141 @@ export function renderAdminMenu(
   return adminShell(ctx, "菜单", "menu", body, `<script>${js}</script>`);
 }
 
+/** News management (0008): announcement list (drafts included,
+ *  marked) with edit/add forms. Shared by /admin/news (owner) and
+ *  /manager/news (product manager) — same page, different area base.
+ *  Two article kinds: plain-text body edited here, or an uploaded
+ *  standalone HTML page served verbatim under a sandbox CSP. */
+export function renderAdminNews(
+  ctx: AdminPageContext,
+  announcements: AnnouncementRow[],
+): string {
+  const today = shopDateString(Date.now(), ctx.config.timezone);
+  const summaryOf = (a: AnnouncementRow): string =>
+    `${a.title} · ${a.publish_date} · ${a.published === 1 ? "已发布" : "草稿"}` +
+    `${a.pinned === 1 ? " · 置顶" : ""}${a.html_key ? " · 专题" : ""}`;
+  const formFields = (a: AnnouncementRow | null): string =>
+    (a
+      ? `<p class="muted">公告 slug：<code>${esc(a.slug)}</code>（创建后不可改）· 链接 <code>/news/${esc(a.slug)}</code></p>`
+      : `<label>公告 slug（英文小写 + 连字符，如 founding-story；创建后不可改） <input type="text" name="slug" required maxlength="100" pattern="[a-z0-9-]+"></label>`) +
+    `<label>标题 <input type="text" name="title" value="${esc(a?.title ?? "")}" required maxlength="200"></label>` +
+    `<label>英文标题 <input type="text" name="title_en" value="${esc(a?.title_en ?? "")}" maxlength="200"></label>` +
+    `<label>发布日期 <input type="date" name="publish_date" value="${esc(a?.publish_date ?? today)}" required></label>` +
+    `<label>摘要（显示在新闻列表） <textarea name="summary" maxlength="500">${esc(a?.summary ?? "")}</textarea></label>` +
+    `<label>英文摘要 <textarea name="summary_en" maxlength="500">${esc(a?.summary_en ?? "")}</textarea></label>` +
+    `<label>正文（纯文本，空行分段；专题公告可留空） <textarea name="body" maxlength="20000">${esc(a?.body ?? "")}</textarea></label>` +
+    `<label>英文正文 <textarea name="body_en" maxlength="20000">${esc(a?.body_en ?? "")}</textarea></label>` +
+    `<input type="hidden" name="cover_image_key" value="${esc(a?.cover_image_key ?? "")}">` +
+    (a?.cover_image_key
+      ? `<p class="muted">当前封面图：<a href="/assets/${esc(a.cover_image_key)}" target="_blank" rel="noreferrer">${esc(a.cover_image_key)}</a><br><img src="/assets/${esc(a.cover_image_key)}" alt="${esc(a.title)}" style="max-width:160px;max-height:120px;border-radius:8px"></p>` +
+        `<label><input type="checkbox" name="clear_cover"> 清除当前封面图</label>`
+      : "") +
+    `<label>封面图（PNG / JPEG / WebP，不超过 5 MB；不选则保持当前封面） <input type="file" name="cover_file" accept="image/png,image/jpeg,image/webp"></label>` +
+    `<input type="hidden" name="html_key" value="${esc(a?.html_key ?? "")}">` +
+    (a?.html_key
+      ? `<p class="muted">当前专题 HTML：<code>${esc(a.html_key)}</code>（发布后整页原样呈现，隔离运行，碰不到站点登录状态）</p>` +
+        `<label><input type="checkbox" name="clear_html"> 清除专题 HTML（改回普通公告）</label>`
+      : "") +
+    `<label>专题 HTML（.html 文件，不超过 5 MB；上传后这篇公告整页按该文件呈现） <input type="file" name="html_file" accept=".html,text/html"></label>` +
+    `<label><input type="checkbox" name="pinned"${a?.pinned === 1 ? " checked" : ""}> 置顶（排在所有公告最前面）</label>` +
+    `<label><input type="checkbox" name="published"${a?.published === 1 ? " checked" : ""}> 发布（不勾选是草稿，顾客看不到）</label>`;
+  const rows = announcements
+    .map(
+      (a) =>
+        `<details class="news"><summary data-news-summary="${esc(a.slug)}">${esc(summaryOf(a))}</summary>` +
+        `<form class="admin" data-news-form="${esc(a.slug)}">` +
+        formFields(a) +
+        `<div class="btn-row"><button class="btn" type="submit">保存</button>` +
+        `<button class="btn danger" type="button" data-news-delete="${esc(a.slug)}" data-news-title="${esc(a.title)}">删除公告</button></div>` +
+        `<div class="ok" data-news-ok></div><div class="error" data-news-error role="alert"></div></form></details>`,
+    )
+    .join("");
+  const js = [
+    "(function(){",
+    "var csrf=document.querySelector('meta[name=csrf-token]').content;",
+    "function post(url,body){return fetch(url,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify(body)}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
+    "function upload(url,file){var uf=new FormData();uf.append('file',file);return fetch(url,{method:'POST',credentials:'same-origin',headers:{'x-csrf-token':csrf},body:uf}).then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});});}",
+    // Save in place with a persistent "✓ 已保存" (no reload — the
+    // settings-page lesson); buttons disabled while a request is in
+    // flight (the M2.1.4 race guard).
+    "function setNewsButtons(f,dis){var bs=f.querySelectorAll('button');for(var i=0;i<bs.length;i++){bs[i].disabled=dis;}}",
+    "function summaryText(d){return d.title+' · '+d.publish_date+' · '+(d.published===1?'已发布':'草稿')+(d.pinned===1?' · 置顶':'')+(d.html_key?' · 专题':'');}",
+    "document.addEventListener('submit',function(ev){",
+    "  var f=ev.target;",
+    "  if(!f.hasAttribute('data-news-form')&&f.id!=='add-news-form'){return;}",
+    "  ev.preventDefault();",
+    "  var err=f.querySelector('[data-news-error]');",
+    "  var ok=f.querySelector('[data-news-ok]');",
+    "  err.textContent='';ok.textContent='';",
+    "  var fd=new FormData(f);",
+    "  var isCreate=f.id==='add-news-form';",
+    "  var slug=f.getAttribute('data-news-form')||String(fd.get('slug')||'').trim();",
+    "  var body={slug:slug,title:String(fd.get('title')||'').trim(),title_en:String(fd.get('title_en')||''),summary:String(fd.get('summary')||''),summary_en:String(fd.get('summary_en')||''),body:String(fd.get('body')||''),body_en:String(fd.get('body_en')||''),publish_date:String(fd.get('publish_date')||''),pinned:!!fd.get('pinned'),published:!!fd.get('published'),cover_image_key:fd.get('clear_cover')?'':String(fd.get('cover_image_key')||''),html_key:fd.get('clear_html')?'':String(fd.get('html_key')||'')};",
+    "  if(isCreate){body.create=true;}",
+    "  function fail(msg){setNewsButtons(f,false);err.textContent=msg;}",
+    "  function sendNews(){",
+    "    post('/api/admin/announcements',body).then(function(out){",
+    "      setNewsButtons(f,false);",
+    "      if(out.status===200||out.status===201){",
+    "        ok.textContent='✓ 已保存';",
+    "        var coverHidden=f.querySelector('input[name=cover_image_key]');if(coverHidden){coverHidden.value=out.data.cover_image_key||'';}",
+    "        var htmlHidden=f.querySelector('input[name=html_key]');if(htmlHidden){htmlHidden.value=out.data.html_key||'';}",
+    "        var summary=document.querySelector('[data-news-summary=\"'+out.data.slug+'\"]');",
+    "        if(summary){summary.textContent=summaryText(out.data);}",
+    "        if(isCreate){f.setAttribute('data-news-form',out.data.slug);f.removeAttribute('id');var slugInput=f.querySelector('input[name=slug]');if(slugInput){slugInput.disabled=true;}}",
+    "        return;",
+    "      }",
+    "      err.textContent=(out.data&&out.data.message)||'保存失败，请检查字段。';",
+    "    }).catch(function(){fail('网络异常，请重试。');});",
+    "  }",
+    "  setNewsButtons(f,true);",
+    "  var coverInput=f.querySelector('input[name=cover_file]');",
+    "  var coverFile=coverInput&&coverInput.files&&coverInput.files[0];",
+    "  var htmlInput=f.querySelector('input[name=html_file]');",
+    "  var htmlFile=htmlInput&&htmlInput.files&&htmlInput.files[0];",
+    "  function sendHtml(){",
+    "    if(!htmlFile){sendNews();return;}",
+    "    upload('/api/admin/upload-html',htmlFile).then(function(out){",
+    "      if(out.status!==200){fail((out.data&&out.data.message)||'HTML 上传失败');return;}",
+    "      body.html_key=out.data.html_key;sendNews();",
+    "    }).catch(function(){fail('HTML 上传网络异常，请重试。');});",
+    "  }",
+    "  if(!coverFile){sendHtml();return;}",
+    "  upload('/api/admin/upload-image',coverFile).then(function(out){",
+    "    if(out.status!==200){fail((out.data&&out.data.message)||'封面图上传失败');return;}",
+    "    body.cover_image_key=out.data.image_key;sendHtml();",
+    "  }).catch(function(){fail('封面图上传网络异常，请重试。');});",
+    "});",
+    "document.addEventListener('click',function(ev){",
+    "  var t=ev.target;",
+    "  if(!t.hasAttribute('data-news-delete')){return;}",
+    "  var slug=t.getAttribute('data-news-delete');",
+    "  var title=t.getAttribute('data-news-title')||slug;",
+    "  if(!confirm('删除公告「'+title+'」？顾客将看不到这篇，上传的封面图和专题 HTML 文件仍留在存储里。')){return;}",
+    "  var f=t.closest('form');",
+    "  var err=f.querySelector('[data-news-error]');",
+    "  setNewsButtons(f,true);",
+    "  post('/api/admin/announcements/'+slug+'/delete',{})",
+    "    .then(function(out){",
+    "      if(out.status===200){var details=t.closest('details');if(details){details.remove();}return;}",
+    "      setNewsButtons(f,false);err.textContent=(out.data&&out.data.message)||'删除失败。';",
+    "    })",
+    "    .catch(function(){setNewsButtons(f,false);err.textContent='网络异常，请重试。';});",
+    "});",
+    "})();",
+  ].join("\n");
+  const body =
+    `<h2>公告</h2>` +
+    `<p class="muted">公告出现在首页“新闻”页签，置顶的排最前，其余按发布日期倒序。普通公告填正文即可；专题公告上传一个 .html 文件，整页按该文件呈现（隔离运行，碰不到站点登录状态）。草稿顾客看不到。</p>` +
+    (announcements.length === 0 ? `<p class="muted">还没有公告，先在下面新建一篇。</p>` : rows) +
+    `<details class="news"><summary>＋ 新增公告</summary>` +
+    `<form class="admin" id="add-news-form">` +
+    formFields(null) +
+    `<div class="btn-row"><button class="btn" type="submit">创建公告</button></div>` +
+    `<div class="ok" data-news-ok></div><div class="error" data-news-error role="alert"></div></form></details>`;
+  return adminShell(ctx, "公告", "news", body, `<script>${js}</script>`);
+}
+
 /** Settings: editable limits / pause switch + editable brand fields (M8),
  *  plus the read-only table of every settings key. */
 export function renderAdminSettings(
@@ -884,7 +1024,7 @@ export function renderManagerJoin(config: ShopConfig, opts: { error?: string }):
   return renderJoinPage(config, {
     title: "产品经理加入",
     action: "/manager/join",
-    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）。码 10 分钟内有效，只能用一次。",
+    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）、发布公告。码 10 分钟内有效，只能用一次。",
     error: opts.error,
   });
 }

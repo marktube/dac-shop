@@ -31,6 +31,7 @@ export const CORE_TABLES = [
   "settings",
   "products",
   "product_lines",
+  "announcements",
   "orders",
   "order_items",
   "order_events",

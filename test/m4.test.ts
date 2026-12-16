@@ -135,6 +135,7 @@ function makeLiveDb(): LiveDb {
   raw.exec(readFileSync(`${ROOT}migrations/0005_m8_listed.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}migrations/0006_manager_role.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}migrations/0007_product_lines.sql`, "utf8"));
+  raw.exec(readFileSync(`${ROOT}migrations/0008_announcements.sql`, "utf8"));
   raw.exec(readFileSync(`${ROOT}scripts/seed.sql`, "utf8"));
   return { raw, db: new D1ShopDb(new SqliteD1(raw)) };
 }

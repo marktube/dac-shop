@@ -190,9 +190,9 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
   const db = seedDb();
   const out = await get(db, "/");
   assert.equal(out.status, 200);
-  // Nav order: 首页 / 关于我们 / 萃取魔法 / 菜单.
+  // Nav order: 首页 / 关于我们 / 萃取魔法 / 新闻 / 菜单.
   const navOrder = [...out.text.matchAll(/data-view-btn="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(navOrder, ["intro", "team", "magic", "menu"]);
+  assert.deepEqual(navOrder, ["intro", "team", "magic", "news", "menu"]);
 
   const magic = await get(db, "/?view=magic");
   assert.equal(magic.status, 200);

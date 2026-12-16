@@ -33,6 +33,11 @@ export interface R2UploadBucketLike {
 /** Admin product-image uploads: at most 5 MB, PNG / JPEG / WebP only. */
 export const IMAGE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
+/** Admin announcement HTML uploads (0008): at most 5 MB, .html only.
+ *  A standalone brand-story page with inline SVG/base64 images runs
+ *  ~770 KB, so the image cap is plenty. */
+export const HTML_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+
 /** MIME type -> file extension for accepted uploads. */
 export const UPLOADABLE_IMAGE_TYPES: Readonly<Record<string, string>> = {
   "image/png": "png",
@@ -42,9 +47,10 @@ export const UPLOADABLE_IMAGE_TYPES: Readonly<Record<string, string>> = {
 
 /** Strips a client-supplied filename down to a safe storage stem:
  *  basename only, [A-Za-z0-9._-] only, collapsed separators, at most
- *  100 chars, never empty ("image" fallback). The extension is NOT
- *  taken from the filename — it comes from the MIME type. */
-export function sanitizeImageFilename(name: string): string {
+ *  100 chars, never empty (fallback when nothing survives). The
+ *  extension is NOT taken from the filename — it comes from the MIME
+ *  type (images) or is fixed (announcement HTML). */
+export function sanitizeImageFilename(name: string, fallback = "image"): string {
   const base = name.split(/[\\/]/).pop() ?? "";
   const stem = base.replace(/\.[A-Za-z0-9]+$/, "");
   const clean = stem
@@ -52,7 +58,7 @@ export function sanitizeImageFilename(name: string): string {
     .replace(/-+/g, "-")
     .replace(/^[.-]+|[.-]+$/g, "")
     .slice(0, 100);
-  return clean === "" ? "image" : clean;
+  return clean === "" ? fallback : clean;
 }
 
 /** 12 lowercase hex chars (6 random bytes) — the random part of an
@@ -67,6 +73,14 @@ export function randomHex12(): string {
  *  `images/<12-hex>-<sanitized-stem>.<ext-from-mime>`. */
 export function imageUploadKey(filename: string, extension: string, randomHex: string): string {
   return `images/${randomHex}-${sanitizeImageFilename(filename)}.${extension}`;
+}
+
+/** Storage key for an uploaded announcement HTML page (0008):
+ *  `announcements/<12-hex>-<sanitized-stem>.html`. Served only via
+ *  /news/:slug (never /assets/*, which is images/ only), verbatim
+ *  under a sandbox CSP. */
+export function htmlUploadKey(filename: string, randomHex: string): string {
+  return `announcements/${randomHex}-${sanitizeImageFilename(filename, "page")}.html`;
 }
 
 const ASSET_KEY_RE = /^images\/[A-Za-z0-9][A-Za-z0-9._-]*\.(webp|png|jpg|jpeg)$/;
