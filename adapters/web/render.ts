@@ -815,7 +815,7 @@ function orderScriptHtml(lang: Lang): string {
     "}",
     "document.addEventListener('click',function(ev){",
     "  var t=ev.target;",
-    "  var dsc=t.closest('.desc-clamp');if(dsc){dsc.classList.toggle('open');}",
+    "  var dsc=t.closest('.desc-clamp,.line-desc');if(dsc){dsc.classList.toggle('open');}",
     "  if(t.hasAttribute('data-qty')){",
     "    var card=t.closest('.card');var qtyEl=card.querySelector('[data-qty-value]');",
     "    var q=parseInt(qtyEl.textContent,10)+(t.getAttribute('data-qty')==='-1'?-1:1);",
