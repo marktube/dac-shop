@@ -310,11 +310,11 @@ const CSS = [
   ".home-headline span{display:block}",
   ".home-headline .accent-line{color:var(--accent)}",
   ".home-meta{color:var(--soft);font-size:14px;margin:0 0 24px}",
-  ".sec-label{margin:48px 0 6px;padding-top:16px;border-top:1px solid var(--rule);color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
+  ".sec-label{margin:48px 0 6px;color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
   ".news-grid{display:grid;grid-template-columns:1fr}",
   // ---- About Us intro (the old homepage copy, moved 2026-12-16):
   // hero image as a plain banner, copy typeset on paper below it. ----
-  ".about-hero{display:block;width:100%;height:220px;object-fit:cover;border-radius:4px;margin-bottom:20px}",
+  ".about-hero{display:block;width:100%;height:auto;border-radius:4px;margin:20px 0}",
   ".about-eyebrow{color:var(--accent);font-size:12px;letter-spacing:.22em;margin:0 0 8px}",
   ".view-panel h2.about-tagline{margin:0 0 6px;font-size:26px;line-height:1.35}",
   ".about-slogan{color:var(--accent);font-size:16px;margin:0 0 8px}",
@@ -341,7 +341,7 @@ const CSS = [
   // (2 cols from 720px, 3 cols + wider panel from 1080px). The /order
   // list stays single-column — ordering flow, not browsing.
   "@media (min-width:720px){.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu-grid .menu-row{margin:0}.news-grid{grid-template-columns:1fr 1fr;gap:0 40px}}",
-  "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}}",
+  "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}.view-panel .inner-home{max-width:min(1240px,92vw)}}",
   // ---- News list + text article (0008), editorial treatment:
   // rule-separated items on paper (no cards), accent dates. ----
   ".news-item{display:block;border-top:1px solid var(--rule);padding:16px 2px;margin:0;text-decoration:none;color:var(--ink)}",
@@ -365,7 +365,7 @@ const CSS = [
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
   // Desktop: roomier header, wider panel content, bigger home
   // headline and about banner (2026-12-16 home redesign).
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:48px;margin-top:44px}.about-hero{height:340px}.view-panel .inner{max-width:720px}}",
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:48px;margin-top:44px}.view-panel .inner{max-width:720px}}",
   // WeChat QR: a centred card inside the About Us view. The image
   // keeps its natural aspect ratio (width set, height auto) — the QR
   // poster is portrait (1074x1431), so a forced square would stretch
@@ -708,7 +708,7 @@ export function renderShowcasePage(
   const announcements = opts.announcements ?? [];
   const introView =
     `<section class="showcase-view" id="view-intro"${view === "intro" ? "" : " hidden"}>` +
-    `<div class="view-panel"><div class="inner inner-wide">` +
+    `<div class="view-panel"><div class="inner inner-wide inner-home">` +
     headlineHtml +
     (homeMeta.length > 0 ? `<p class="home-meta">${homeMeta.join(" · ")}</p>` : "") +
     `<a class="hero-cta" href="${esc(orderHref)}">${esc(t.orderNow)}</a>` +
@@ -721,11 +721,6 @@ export function renderShowcasePage(
   // About Us: the old homepage intro (hero banner + eyebrow/tagline/
   // slogan/story/intro paragraphs/meta) on top, team + QR after it.
   const aboutIntro =
-    (config.heroImageKey
-      ? config.heroImageKeyDesktop
-        ? `<picture><source media="(min-width: 900px)" srcset="/assets/${esc(config.heroImageKeyDesktop)}"><img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}"></picture>`
-        : `<img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
-      : "") +
     `<p class="about-eyebrow">${esc(t.introHeading)}</p>` +
     (tagline ? `<h2 class="about-tagline">${esc(tagline)}</h2>` : "") +
     (slogan ? `<p class="about-slogan">${esc(slogan)}</p>` : "") +
@@ -736,6 +731,12 @@ export function renderShowcasePage(
     `<section class="showcase-view" id="view-team"${view === "team" ? "" : " hidden"}>` +
     `<div class="view-panel"><div class="inner">` +
     aboutIntro +
+    // Full hero image (uncropped) between the café intro and the team.
+    (config.heroImageKey
+      ? config.heroImageKeyDesktop
+        ? `<picture><source media="(min-width: 900px)" srcset="/assets/${esc(config.heroImageKeyDesktop)}"><img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}"></picture>`
+        : `<img class="about-hero" src="/assets/${esc(config.heroImageKey)}" alt="${esc(brandName)}">`
+      : "") +
     (config.team.length > 0 ? teamHtml(config, lang) : "") +
     // WeChat QR — lives in the About Us view (moved off the homepage
     // 2026-12-03); rendered only when brand.wechat_qr_image_key is

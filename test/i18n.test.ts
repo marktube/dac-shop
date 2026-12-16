@@ -547,8 +547,8 @@ test("home: editorial headline + news grid breakpoints, no hero photo (2026-12-1
   assert.ok(src.includes("font-size:34px"), "mobile headline size");
   const desktop = src.split("@media (min-width:900px)")[1] ?? "";
   assert.ok(desktop.includes(".home-headline{font-size:48px"), "desktop headline size");
-  assert.ok(desktop.includes(".about-hero{height:340px}"), "desktop about banner height");
-  assert.ok(src.includes(".about-hero{display:block;width:100%;height:220px;object-fit:cover"), "mobile about banner");
+  // About hero is the full uncropped image between intro and team.
+  assert.ok(src.includes(".about-hero{display:block;width:100%;height:auto"), "about hero full image");
   // News: one column on phones, two from the 720px breakpoint.
   assert.ok(src.includes(".news-grid{display:grid;grid-template-columns:1fr}"), "news one column");
   assert.ok(src.includes(".news-grid{grid-template-columns:1fr 1fr;gap:0 40px}"), "news two columns");
