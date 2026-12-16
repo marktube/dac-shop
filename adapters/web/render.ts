@@ -365,7 +365,7 @@ const CSS = [
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
   // Desktop: roomier header, wider panel content, bigger home
   // headline and about banner (2026-12-16 home redesign).
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:48px;margin-top:44px}.view-panel .inner{max-width:720px}}",
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:60px;margin-top:52px}.home-meta{font-size:16px}.sec-label{font-size:13px}.home-news .news-item h3{font-size:20px}.home-news .news-summary{font-size:15px}.home-news .news-meta{font-size:13px}.view-panel .inner{max-width:720px}}",
   // WeChat QR: a centred card inside the About Us view. The image
   // keeps its natural aspect ratio (width set, height auto) — the QR
   // poster is portrait (1074x1431), so a forced square would stretch
