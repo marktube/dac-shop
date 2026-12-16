@@ -341,7 +341,7 @@ const CSS = [
   // (2 cols from 720px, 3 cols + wider panel from 1080px). The /order
   // list stays single-column — ordering flow, not browsing.
   "@media (min-width:720px){.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu-grid .menu-row{margin:0}.news-grid{grid-template-columns:1fr 1fr;gap:0 40px}}",
-  "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}.view-panel .inner-home{max-width:none}#view-intro .view-panel{padding-left:20px;padding-right:20px}}",
+  "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}.view-panel .inner.inner-home{max-width:none}#view-intro .view-panel{padding-left:20px;padding-right:20px}}",
   // ---- News list + text article (0008), editorial treatment:
   // rule-separated items on paper (no cards), accent dates. ----
   ".news-item{display:block;border-top:1px solid var(--rule);padding:16px 2px;margin:0;text-decoration:none;color:var(--ink)}",
