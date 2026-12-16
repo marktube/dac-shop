@@ -215,7 +215,7 @@ const CSS = [
   // name, letter-spaced accent English label under it (zh pages).
   ".inner h2.series,main h2.series{margin:26px 4px 4px;padding-top:14px;border-top:2px solid var(--ink);font-size:19px;font-family:var(--serif);letter-spacing:.06em}",
   ".series-en{margin:0 4px 6px;color:var(--accent);font-size:11px;letter-spacing:.22em;text-transform:uppercase}",
-  ".line-desc{margin:2px 4px 10px;color:var(--soft);font-size:13px;line-height:1.65}",
+  ".line-desc{margin:2px 4px 10px;color:var(--soft);font-size:13px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}",
   ".line-img{width:100%;height:180px;object-fit:cover;border-radius:4px;display:block;margin:4px 0 10px}",
   ".card{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:14px;margin:10px 0}",
   ".card.soldout{opacity:.55}",
@@ -224,6 +224,9 @@ const CSS = [
   ".card h3{margin:0 0 4px;font-size:16px}",
   ".badge{display:inline-block;background:var(--tint);color:var(--accent);border-radius:2px;font-size:12px;padding:1px 6px;margin-left:6px}",
   ".tags{color:var(--soft);font-size:12px;margin:2px 0 6px}",
+  ".desc-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}",
+  ".line-desc,.menu-row .desc{cursor:pointer}",
+  ".line-desc.open,.menu-row .desc.open,.desc-clamp.open{-webkit-line-clamp:unset}",
   ".price{font-weight:700;font-size:16px;color:var(--accent)}",
   ".soldout-tag{color:#b3261e;font-weight:700;margin-left:8px}",
   ".opt-group{margin:8px 0}",
@@ -331,7 +334,7 @@ const CSS = [
   ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:4px;flex:none}",
   ".menu-row h3{margin:0 0 2px;font-size:16px}",
   ".menu-row .sub{color:var(--soft);font-size:12px}",
-  ".menu-row .desc{color:var(--soft);font-size:13px;line-height:1.55;margin:4px 0}",
+  ".menu-row .desc{color:var(--soft);font-size:13px;line-height:1.55;margin:4px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}",
   // Desktop menu view: product cards grid within each line section
   // (2 cols from 720px, 3 cols + wider panel from 1080px). The /order
   // list stays single-column — ordering flow, not browsing.
@@ -610,6 +613,7 @@ function showcaseScriptHtml(): string {
     "  fitPanels();",
     "}",
     "buttons.forEach(function(b){b.addEventListener('click',function(){show(b.getAttribute('data-view-btn'));});});",
+    "document.addEventListener('click',function(ev){var el=ev.target.closest('.line-desc,.menu-row .desc');if(el){el.classList.toggle('open');}});",
     "fitPanels();",
     "window.addEventListener('resize',fitPanels);",
     "window.addEventListener('load',fitPanels);",
@@ -760,7 +764,7 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
     `<h3>${esc(displayName)}${badge ? `<span class="badge">${esc(badge)}</span>` : ""}</h3>` +
     (secondaryName ? `<div class="tags">${esc(secondaryName)}</div>` : "") +
     (tags.length > 0 ? `<div class="tags">${tags.map(esc).join(" · ")}</div>` : "") +
-    (description ? `<div class="tags">${esc(description)}</div>` : "") +
+    (description ? `<div class="tags desc-clamp">${esc(description)}</div>` : "") +
     `<div><span class="price">${esc(formatAmount(p.price_amount, config.currencyUnit, config.minorUnit))}</span>` +
     (soldOut ? `<span class="soldout-tag">${esc(t.soldOutTag)}</span>` : "") +
     `</div>${groups}` +
@@ -811,6 +815,7 @@ function orderScriptHtml(lang: Lang): string {
     "}",
     "document.addEventListener('click',function(ev){",
     "  var t=ev.target;",
+    "  var dsc=t.closest('.desc-clamp');if(dsc){dsc.classList.toggle('open');}",
     "  if(t.hasAttribute('data-qty')){",
     "    var card=t.closest('.card');var qtyEl=card.querySelector('[data-qty-value]');",
     "    var q=parseInt(qtyEl.textContent,10)+(t.getAttribute('data-qty')==='-1'?-1:1);",
