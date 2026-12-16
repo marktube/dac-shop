@@ -203,7 +203,7 @@ function fakeBucket(entries: Record<string, string>): R2BucketLike {
 }
 
 test("m2.1: asset keys — only images/*, no traversal, known extensions", () => {
-  assert.equal(assetKeyFromPath("/assets/images/9a7525846c93-brand_img_06.webp"), "images/9a7525846c93-brand_img_06.webp");
+  assert.equal(assetKeyFromPath("/assets/images/9f4f113df48a-brand_img_06.webp"), "images/9f4f113df48a-brand_img_06.webp");
   assert.equal(assetKeyFromPath("/assets/images/a-b_c.d.png"), "images/a-b_c.d.png");
   assert.equal(assetKeyFromPath("/assets/images/x.jpg"), "images/x.jpg");
   assert.equal(assetKeyFromPath("/assets/other/x.webp"), null);
@@ -258,11 +258,11 @@ test("m2.1: seed carries image_key + description for all 9 drinks; menu renders 
   }
   assert.equal(
     products.find((p) => p.product_id === "geisha-sparkling-americano")?.image_key,
-    "images/9a7525846c93-brand_img_06.webp",
+    "images/9f4f113df48a-brand_img_06.webp",
   );
   assert.equal(
     products.find((p) => p.product_id === "geisha-citrus-latte")?.image_key,
-    "images/a4e1dccaee63-brand_img_01.webp",
+    "images/9c4ce4e0428c-brand_img_01.webp",
   );
 
   const db = seedDb();
@@ -274,7 +274,7 @@ test("m2.1: seed carries image_key + description for all 9 drinks; menu renders 
 
   const page = await callWeb(db, req("GET", "/"));
   assert.equal(page.status, 200);
-  assert.match(page.text, /\/assets\/images\/9a7525846c93-brand_img_06\.webp/);
+  assert.match(page.text, /\/assets\/images\/9f4f113df48a-brand_img_06\.webp/);
   assert.match(page.text, /alt="浅烘瑰夏气泡冰美式"/);
   assert.match(page.text, /浅烘瑰夏的花果明亮感/);
   // A product without an image renders no <img> (graceful, no broken icon).
@@ -283,7 +283,7 @@ test("m2.1: seed carries image_key + description for all 9 drinks; menu renders 
   assert.ok(latte);
   db.addProduct({ ...latte, image_key: null });
   const page2 = await callWeb(db, req("GET", "/"));
-  assert.ok(!page2.text.includes("/assets/images/73ecf0d3e50f-brand_img_13.webp"));
+  assert.ok(!page2.text.includes("/assets/images/ee6231f08fbf-brand_img_13.webp"));
   assert.match(page2.text, /香蕉拿铁/);
 });
 

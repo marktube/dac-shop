@@ -138,16 +138,16 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   // 高级咖啡品鉴师 — the count goes 12 -> 13.
   assert.ok(settings["brand.intro"]?.includes("菠萝 × 风筝"));
   assert.ok(settings["brand.intro_en"]?.includes("pineapple x the kite"));
-  assert.equal(settings["brand.hero_image_key"], "images/882902a0ed6b-brand_img_03.webp");
+  assert.equal(settings["brand.hero_image_key"], "images/b9f90c3d87c4-brand_img_03.webp");
   // M2.12: desktop (landscape) hero image — served on >=900px via a
   // <picture> source; mobile keeps the portrait hero above.
-  assert.equal(settings["brand.hero_image_key_desktop"], "images/3877daa98b97-hero-landscape.webp");
+  assert.equal(settings["brand.hero_image_key_desktop"], "images/5154ce3a52a5-hero-landscape.webp");
   // M2.7: "萃取魔法" content keys (Flair Go photo + intro, draft text).
   assert.equal(settings["brand.magic_title"], "萃取魔法");
   assert.equal(settings["brand.magic_title_en"], "Brewing Magic");
   assert.ok(settings["brand.magic_text"]?.includes("Flair Go 手动意式咖啡机"));
   assert.ok(settings["brand.magic_text_en"]?.includes("Flair Go manual espresso maker"));
-  assert.equal(settings["brand.magic_image_key"], "images/8db21afd73fd-flair-go.jpg");
+  assert.equal(settings["brand.magic_image_key"], "images/292da2177840-flair-go.webp");
   const team = JSON.parse(settings["brand.team"] ?? "[]") as {
     name: string;
     roles: string[];

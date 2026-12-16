@@ -78,10 +78,10 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   // nav label 关于我们.
   assert.ok(out.text.includes("<h2>团队-家人们</h2>"), "team view heading is 团队-家人们");
   // Hero image from R2, with the intro overlaid on it.
-  assert.ok(out.text.includes('src="/assets/images/882902a0ed6b-brand_img_03.webp"'), "hero image");
+  assert.ok(out.text.includes('src="/assets/images/b9f90c3d87c4-brand_img_03.webp"'), "hero image");
   // M2.12: desktop gets the landscape hero via a <picture> source
   // (>=900px); the portrait image stays the <img> fallback for mobile.
-  assert.ok(out.text.includes('<picture><source media="(min-width: 900px)" srcset="/assets/images/3877daa98b97-hero-landscape.webp">'), "desktop landscape hero source");
+  assert.ok(out.text.includes('<picture><source media="(min-width: 900px)" srcset="/assets/images/5154ce3a52a5-hero-landscape.webp">'), "desktop landscape hero source");
   assert.ok(out.text.includes("显著提神，P &lt; 0.01"), "tagline headline (HTML-escaped)");
   assert.ok(out.text.includes("菠萝 × 风筝"), "intro copy");
   assert.ok(out.text.includes("启迪科技大厦 16 楼"), "address");
@@ -200,7 +200,7 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
   assert.ok(!magic.text.includes('id="view-magic" hidden'), "magic view visible");
   assert.ok(magic.text.includes('id="view-intro" hidden'), "intro view hidden");
   assert.ok(
-    magic.text.includes('src="/assets/images/8db21afd73fd-flair-go.jpg"'),
+    magic.text.includes('src="/assets/images/292da2177840-flair-go.webp"'),
     "Flair Go photo from R2",
   );
   assert.ok(magic.text.includes("萃取魔法"), "magic title");
@@ -212,7 +212,7 @@ test("showcase: ?view=magic renders the Flair Go photo and intro (M2.7)", async 
   assert.ok(en.text.includes("Brewing Magic"), "en magic title");
   assert.ok(en.text.includes("Flair Go manual espresso maker"), "en magic intro");
   assert.ok(
-    en.text.includes('src="/assets/images/8db21afd73fd-flair-go.jpg"'),
+    en.text.includes('src="/assets/images/292da2177840-flair-go.webp"'),
     "same photo in English",
   );
 });

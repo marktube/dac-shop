@@ -39,7 +39,7 @@
         {
           "available": 1,
           "id": "geisha-sparkling-americano",
-          "image_key": "images/9a7525846c93-brand_img_06.webp",
+          "image_key": "images/9f4f113df48a-brand_img_06.webp",
           "description": "浅烘瑰夏的花果明亮感，叠加气泡的轻盈与清醒。",
           "name": "浅烘瑰夏气泡冰美式",
           "name_en": "Light-Roast Geisha Sparkling Iced Americano",
@@ -112,7 +112,7 @@
         {
           "available": 1,
           "id": "geisha-dirty",
-          "image_key": "images/1aa64f9ca64a-brand_img_07.webp",
+          "image_key": "images/ccd9f0a429c9-brand_img_07.webp",
           "description": "中烘瑰夏带来更稳的甜感与厚度，入口分层清晰。",
           "name": "中烘瑰夏 Dirty",
           "name_en": "Medium-Roast Geisha Dirty",
@@ -167,7 +167,7 @@
         {
           "available": 1,
           "id": "geisha-village-latte",
-          "image_key": "images/a3e5bd28ccf9-brand_img_08.webp",
+          "image_key": "images/19c7ea35581e-brand_img_08.webp",
           "description": "瑰夏村庄豆制作的稳定型拿铁，香气柔和，甜感饱满。",
           "name": "瑰夏村庄拿铁",
           "name_en": "Geisha Village Latte",
@@ -246,7 +246,7 @@
         {
           "available": 1,
           "id": "geisha-citrus-latte",
-          "image_key": "images/a4e1dccaee63-brand_img_01.webp",
+          "image_key": "images/9c4ce4e0428c-brand_img_01.webp",
           "description": "班奇玛吉瑰夏豆的细腻风味版本，白花与柑橘更突出。",
           "name": "白花柑橘瑰夏拿铁",
           "name_en": "White-Flower Citrus Geisha Latte",
@@ -335,7 +335,7 @@
         {
           "available": 1,
           "id": "chayanyuese-limited",
-          "image_key": "images/23b61965f426-brand_img_09.webp",
+          "image_key": "images/293268449fb7-brand_img_09.webp",
           "description": "茶味奶咖系列的代表款，茶叶的清雅与奶咖的顺滑交织。",
           "name": "茶颜悦色联名限定款",
           "name_en": "Cha Yan Yue Se Co-branded Limited Edition",
@@ -416,7 +416,7 @@
         {
           "available": 1,
           "id": "blue-bottle-latte",
-          "image_key": "images/ba303d7c9f94-brand_img_10.webp",
+          "image_key": "images/5c39e773133e-brand_img_10.webp",
           "description": "保留灵感来源识别度，同时加入启迪第一深情咖啡馆的包装语境。",
           "name": "蓝瓶子灵感拿铁",
           "name_en": "Blue Bottle Inspiration Latte",
@@ -495,7 +495,7 @@
         {
           "available": 1,
           "id": "percent-collab-latte",
-          "image_key": "images/6fb31e7e6da1-brand_img_11.webp",
+          "image_key": "images/1fd90bb729d1-brand_img_11.webp",
           "description": "整体轮廓更简洁、更国际感，适合作为精品拿铁线。",
           "name": "% 联名拿铁",
           "name_en": "% Collaboration Latte",
@@ -582,7 +582,7 @@
         {
           "available": 1,
           "id": "orange-c-americano",
-          "image_key": "images/42cf3d345ee2-brand_img_12.webp",
+          "image_key": "images/c49479539c64-brand_img_12.webp",
           "description": "橙子让美式更清爽，适合作为第一次尝试本店的选择。",
           "name": "橙 C 美式",
           "name_en": "Orange-C Americano",
@@ -661,7 +661,7 @@
         {
           "available": 1,
           "id": "banana-latte",
-          "image_key": "images/73ecf0d3e50f-brand_img_13.webp",
+          "image_key": "images/ee6231f08fbf-brand_img_13.webp",
           "description": "香蕉让拿铁更柔和。香甜但不喧闹，适合需要稳定续航的时候。",
           "name": "香蕉拿铁",
           "name_en": "Banana Latte",
