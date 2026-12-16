@@ -159,8 +159,15 @@ function sectionHeaderHtml(
       : line.name;
   const description =
     lang === "en" ? (line.description_en ?? line.description) : line.description;
+  // Editorial line head (2026-12-16): on Chinese pages the English
+  // line name sits under the serif Chinese name as a letter-spaced
+  // accent label; on English pages the name already is English.
+  const nameEn = line.name_en ?? config.seriesNamesEn[line.line_id] ?? null;
   return (
     `<h2 class="series">${esc(name)}</h2>` +
+    (lang === "zh" && nameEn && nameEn !== name
+      ? `<div class="series-en">${esc(nameEn)}</div>`
+      : "") +
     (description ? `<p class="line-desc">${esc(description)}</p>` : "") +
     (line.image_key
       ? `<img class="line-img" src="/assets/${esc(line.image_key)}" alt="${esc(name)}" loading="lazy">`
@@ -192,51 +199,58 @@ export const ORDER_EVENT_LABELS: Readonly<Record<string, string>> = {
 };
 
 const CSS = [
+  // ---- Theme tokens: 暖纸编辑部 warm-paper editorial (2026-12-16,
+  // owner-chosen direction B; see docs/STYLE-NOTES.md). A future shop
+  // re-themes by changing these variables only. ----
+  ":root{--paper:#faf7f2;--ink:#2b2118;--soft:#6f6152;--accent:#8a5a2b;--rule:#e7dccb;--tint:#f3ecdf;--card:#fff;--serif:'Songti SC','STSong','Noto Serif CJK SC',serif}",
   "*{box-sizing:border-box}",
-  "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:#222;background:#faf7f2}",
-  "a{color:#8a5a2b}",
-  "header.hero{padding:28px 16px 20px;text-align:center;background:#fff;border-bottom:1px solid #eadfce}",
-  "header.hero h1{margin:0;font-size:24px}",
-  "header.hero .slogan{margin:8px 0 0;color:#8a5a2b;font-size:15px}",
-  "header.hero .story,.meta{margin:6px 0 0;color:#777;font-size:13px}",
+  "body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;color:var(--ink);background:var(--paper)}",
+  "a{color:var(--accent)}",
+  "header.hero{padding:28px 16px 20px;text-align:center;background:var(--paper);border-bottom:1px solid var(--rule)}",
+  "header.hero h1{margin:0;font-size:24px;font-family:var(--serif);letter-spacing:.14em}",
+  "header.hero .slogan{margin:8px 0 0;color:var(--accent);font-size:15px}",
+  "header.hero .story,.meta{margin:6px 0 0;color:var(--soft);font-size:13px}",
   "main{max-width:640px;margin:0 auto;padding:12px 12px 120px}",
-  "h2.series{margin:22px 4px 8px;font-size:17px;border-left:4px solid #c89b6a;padding-left:8px}",
-  ".line-desc{margin:2px 4px 8px;color:#666;font-size:13px;line-height:1.6}",
-  ".line-img{width:100%;height:180px;object-fit:cover;border-radius:12px;display:block;margin:4px 0 10px}",
-  ".card{background:#fff;border:1px solid #eadfce;border-radius:12px;padding:14px;margin:10px 0}",
+  // Product-line head (editorial): 2px ink rule above, serif line
+  // name, letter-spaced accent English label under it (zh pages).
+  ".inner h2.series,main h2.series{margin:26px 4px 4px;padding-top:14px;border-top:2px solid var(--ink);font-size:19px;font-family:var(--serif);letter-spacing:.06em}",
+  ".series-en{margin:0 4px 6px;color:var(--accent);font-size:11px;letter-spacing:.22em;text-transform:uppercase}",
+  ".line-desc{margin:2px 4px 10px;color:var(--soft);font-size:13px;line-height:1.65}",
+  ".line-img{width:100%;height:180px;object-fit:cover;border-radius:4px;display:block;margin:4px 0 10px}",
+  ".card{background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:14px;margin:10px 0}",
   ".card.soldout{opacity:.55}",
-  ".card img.product-img{width:100%;border-radius:10px;display:block;margin-bottom:8px}",
+  ".card img.product-img{width:100%;border-radius:4px;display:block;margin-bottom:8px}",
   ".req{color:#b3261e;font-weight:700}",
   ".card h3{margin:0 0 4px;font-size:16px}",
-  ".badge{display:inline-block;background:#f3e3c8;color:#7a4d16;border-radius:4px;font-size:12px;padding:1px 6px;margin-left:6px}",
-  ".tags{color:#999;font-size:12px;margin:2px 0 6px}",
-  ".price{font-weight:700;font-size:16px}",
+  ".badge{display:inline-block;background:var(--tint);color:var(--accent);border-radius:2px;font-size:12px;padding:1px 6px;margin-left:6px}",
+  ".tags{color:var(--soft);font-size:12px;margin:2px 0 6px}",
+  ".price{font-weight:700;font-size:16px;color:var(--accent)}",
   ".soldout-tag{color:#b3261e;font-weight:700;margin-left:8px}",
   ".opt-group{margin:8px 0}",
-  ".opt-group .label{font-size:13px;color:#666;margin-bottom:4px}",
-  ".opt-group label{display:inline-block;border:1px solid #ddd;border-radius:16px;padding:5px 12px;margin:0 6px 6px 0;font-size:14px;cursor:pointer}",
+  ".opt-group .label{font-size:13px;color:var(--soft);margin-bottom:4px}",
+  ".opt-group label{display:inline-block;border:1px solid var(--rule);border-radius:4px;padding:5px 12px;margin:0 6px 6px 0;font-size:14px;cursor:pointer;background:var(--card)}",
   ".opt-group input{position:absolute;opacity:0;pointer-events:none}",
   ".opt-group input:checked+span{font-weight:700}",
-  ".opt-group label:has(input:checked){border-color:#8a5a2b;background:#fdf3e3}",
+  ".opt-group label:has(input:checked){border-color:var(--accent);background:var(--tint)}",
   ".qty-row{display:flex;align-items:center;gap:10px;margin:8px 0}",
-  ".qty-row button{width:32px;height:32px;font-size:18px;border:1px solid #ddd;background:#fff;border-radius:8px}",
-  ".note-input{width:100%;border:1px solid #ddd;border-radius:8px;padding:8px;font-size:14px;margin-top:6px}",
-  ".add-btn{width:100%;margin-top:10px;padding:11px;background:#8a5a2b;color:#fff;border:0;border-radius:10px;font-size:16px}",
-  ".add-btn:disabled{background:#bbb}",
-  "#cart{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #eadfce;padding:10px 12px;max-width:640px;margin:0 auto}",
-  "#cart .line{font-size:14px;padding:3px 0;border-bottom:1px dashed #eee}",
+  ".qty-row button{width:32px;height:32px;font-size:18px;border:1px solid var(--rule);background:var(--card);border-radius:4px;color:var(--ink)}",
+  ".note-input{width:100%;border:1px solid var(--rule);border-radius:4px;padding:8px;font-size:14px;margin-top:6px;background:var(--card);color:var(--ink)}",
+  ".add-btn{width:100%;margin-top:10px;padding:11px;background:var(--accent);color:#fff;border:0;border-radius:4px;font-size:16px}",
+  ".add-btn:disabled{background:#d8cbb4}",
+  "#cart{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--rule);padding:10px 12px;max-width:640px;margin:0 auto}",
+  "#cart .line{font-size:14px;padding:3px 0;border-bottom:1px dashed var(--rule)}",
   "#cart .line button{float:right;border:0;background:none;color:#b3261e;font-size:14px}",
   "#cart .total{font-weight:700;margin:6px 0}",
-  "#cart .checkout-btn{width:100%;padding:12px;background:#8a5a2b;color:#fff;border:0;border-radius:10px;font-size:17px}",
-  "#cart .checkout-btn:disabled{background:#bbb}",
+  "#cart .checkout-btn{width:100%;padding:12px;background:var(--ink);color:var(--paper);border:0;border-radius:4px;font-size:17px}",
+  "#cart .checkout-btn:disabled{background:#d8cbb4;color:#fff}",
   "form.checkout label{display:block;font-size:14px;margin:10px 0 4px}",
-  "form.checkout input[type=text],form.checkout input[type=tel],form.checkout textarea{width:100%;border:1px solid #ddd;border-radius:8px;padding:9px;font-size:15px}",
+  "form.checkout input[type=text],form.checkout input[type=tel],form.checkout input[type=time],form.checkout textarea{width:100%;border:1px solid var(--rule);border-radius:4px;padding:9px;font-size:15px;background:var(--card);color:var(--ink)}",
   "form.checkout textarea{min-height:56px}",
   ".radio-row label{display:inline-block;margin:0 12px 6px 0;font-size:15px}",
   "#order-error{color:#b3261e;font-size:14px;min-height:20px;margin:8px 0}",
   // M2.10: Turnstile widget spacing in the checkout form.
   ".cf-turnstile{margin:10px 0}",
-  ".pickup{font-size:44px;font-weight:800;text-align:center;letter-spacing:4px;margin:8px 0}",
+  ".pickup{font-size:44px;font-weight:800;text-align:center;letter-spacing:4px;margin:8px 0;font-family:var(--serif)}",
   ".status{text-align:center;font-size:18px;font-weight:700}",
   ".status.cancelled{color:#b3261e}",
   // L2 merchant-code payment block on the order lookup page: the code
@@ -245,92 +259,103 @@ const CSS = [
   ".pay-block{margin:12px 0}",
   ".pay-qrs{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:10px 0}",
   ".pay-qr{display:flex;flex-direction:column;align-items:center;gap:6px}",
-  ".pay-qr img{width:150px;height:auto;display:block;border:1px solid #eadfce;border-radius:8px}",
-  ".pay-qr span{font-size:13px;color:#666}",
-  ".kv{font-size:14px;color:#555;margin:4px 0}",
-  ".item{border-bottom:1px dashed #eee;padding:8px 0;font-size:15px}",
-  ".item .opts{color:#888;font-size:13px}",
+  ".pay-qr img{width:150px;height:auto;display:block;border:1px solid var(--rule);border-radius:4px}",
+  ".pay-qr span{font-size:13px;color:var(--soft)}",
+  ".kv{font-size:14px;color:var(--soft);margin:4px 0}",
+  ".item{border-bottom:1px dashed var(--rule);padding:8px 0;font-size:15px}",
+  ".item .opts{color:var(--soft);font-size:13px}",
   ".center{text-align:center}",
-  ".muted{color:#888;font-size:13px}",
-  ".lang-toggle{position:fixed;top:10px;right:12px;z-index:50;background:#fff;border:1px solid #ddd;border-radius:16px;padding:5px 12px;font-size:13px;text-decoration:none;color:#8a5a2b;box-shadow:0 1px 4px rgba(0,0,0,.08)}",
-  ".intro p{font-size:15px;line-height:1.7;color:#444;margin:8px 0}",
-  ".intro .meta{font-size:13px;color:#777}",
+  ".muted{color:var(--soft);font-size:13px}",
+  ".lang-toggle{position:fixed;top:10px;right:12px;z-index:50;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:5px 12px;font-size:13px;text-decoration:none;color:var(--accent);box-shadow:0 1px 4px rgba(43,33,24,.08)}",
+  ".intro p{font-size:15px;line-height:1.7;color:var(--ink);margin:8px 0}",
+  ".intro .meta{font-size:13px;color:var(--soft)}",
   // ---- Team section (M2.2, redesigned M2.4): name large on its own
   // line, role small and muted below it; two-column grid on wider
   // screens, single column with hairline separators on phones. ----
-  ".team h2{margin:0 0 6px;font-size:19px}",
+  ".team h2{margin:0 0 6px;font-size:19px;font-family:var(--serif);letter-spacing:.06em}",
   ".team ul{list-style:none;padding:0;margin:6px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:0 28px}",
   ".team li{padding:12px 0}",
-  ".team li strong{display:block;font-size:17px;line-height:1.35}",
-  ".team .role{display:block;color:#888;font-size:13px;margin-top:3px}",
+  ".team li strong{display:block;font-size:17px;line-height:1.35;font-family:var(--serif)}",
+  ".team .role{display:block;color:var(--soft);font-size:13px;margin-top:3px}",
   // M2.6: referral-code line under a member's roles (Muse only) — same
   // muted treatment, one size smaller so it reads as a footnote.
-  ".team .referral{display:block;color:#999;font-size:12px;margin-top:2px}",
+  ".team .referral{display:block;color:var(--soft);font-size:12px;margin-top:2px}",
   ".team li strong a{color:inherit;text-decoration:underline;text-underline-offset:2px}",
   // ---- Single-screen showcase (M2.3, SEM-style /) ----
   "body.showcase{height:100vh;height:100dvh;overflow:hidden}",
-  ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:#faf7f2}",
+  ".showcase{position:relative;height:100vh;height:100dvh;overflow:hidden;background:var(--paper)}",
   ".showcase-header{position:absolute;top:0;left:0;right:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;color:#fff;background:linear-gradient(rgba(0,0,0,.65),rgba(0,0,0,.25) 70%,rgba(0,0,0,0));text-shadow:0 1px 8px rgba(0,0,0,.6)}",
-  ".showcase-header.solid{background:#faf7f2;color:#222;box-shadow:0 1px 0 rgba(0,0,0,.08);text-shadow:none}",
+  ".showcase-header.solid{background:var(--paper);color:var(--ink);box-shadow:0 1px 0 var(--rule);text-shadow:none}",
   ".showcase-brand{line-height:1.25;text-decoration:none;color:inherit;flex:none}",
-  ".showcase-brand .name{font-size:18px;font-weight:800;display:block}",
-  ".showcase-brand .name-en{font-size:11px;opacity:.85;display:block}",
+  ".showcase-brand .name{font-size:18px;font-weight:700;display:block;font-family:var(--serif);letter-spacing:.14em}",
+  ".showcase-brand .name-en{font-size:11px;opacity:.85;display:block;letter-spacing:.08em}",
   ".showcase-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}",
-  ".showcase-nav button,.showcase-nav a.nav-link{background:none;border:0;color:inherit;font:inherit;font-size:15px;padding:8px 9px;cursor:pointer;border-radius:8px;text-decoration:none;white-space:nowrap}",
+  ".showcase-nav button,.showcase-nav a.nav-link{background:none;border:0;color:inherit;font:inherit;font-size:15px;padding:8px 9px;cursor:pointer;border-radius:4px;text-decoration:none;white-space:nowrap}",
   ".showcase-nav button.active{font-weight:800;text-decoration:underline;text-underline-offset:4px}",
+  // Editorial nav: the current tab is accent on the solid (paper)
+  // header; over the hero photo it stays white for contrast.
+  ".showcase-header.solid .showcase-nav button.active{color:var(--accent)}",
   // M2.4: the order CTA sits 14px clear of the language toggle
   // (6px flex gap + 14px margin = 20px between the two buttons).
-  ".showcase-nav a.order-cta{background:#8a5a2b;color:#fff;border-radius:16px;padding:8px 14px;font-weight:700;text-shadow:none;margin-right:14px}",
-  ".showcase-nav a.lang{border:1px solid currentColor;border-radius:14px;padding:4px 10px;font-size:13px}",
+  ".showcase-nav a.order-cta{background:var(--ink);color:var(--paper);border-radius:4px;padding:8px 14px;font-weight:700;text-shadow:none;margin-right:14px}",
+  ".showcase-nav a.lang{border:1px solid currentColor;border-radius:4px;padding:4px 10px;font-size:13px}",
   ".showcase-view{position:absolute;inset:0}",
   ".showcase-view[hidden]{display:none}",
   ".hero-media{position:absolute;inset:0}",
   ".hero-media picture{display:block;width:100%;height:100%}",
   ".hero-media img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}",
-  ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,#e8d5b5,#c89b6a 55%,#8a5a2b)}",
+  ".hero-fallback{position:absolute;inset:0;background:linear-gradient(160deg,var(--tint),#c89b6a 55%,var(--accent))}",
   ".hero-scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45) 0%,rgba(0,0,0,.15) 22%,rgba(0,0,0,.28) 45%,rgba(0,0,0,.78) 100%)}",
   ".hero-copy{position:absolute;left:0;right:0;bottom:0;max-height:80%;overflow-y:auto;padding:16px 20px 26px;color:#fff}",
   ".hero-copy .eyebrow{font-size:13px;letter-spacing:2px;opacity:.85;margin:0 0 8px;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;text-shadow:0 2px 12px rgba(0,0,0,.6)}",
+  ".hero-copy h1{margin:0 0 6px;font-size:34px;line-height:1.2;font-family:var(--serif);text-shadow:0 2px 12px rgba(0,0,0,.6)}",
   ".hero-copy .slogan{font-size:17px;margin:0 0 8px;color:#ffe9c9;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-copy .story{font-size:14px;line-height:1.6;margin:0 0 6px;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
   ".hero-copy .intro-p{font-size:14px;line-height:1.7;margin:8px 0;opacity:.96;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
+  // Hero meta line: colour/weight intentionally unchanged (owner
+  // declined making it white/bold, 2026-12-03).
   ".hero-copy .meta{font-size:13px;opacity:1;margin:10px 0;text-shadow:0 1px 6px rgba(0,0,0,.6)}",
-  ".hero-cta{display:inline-block;background:#8a5a2b;color:#fff;padding:11px 22px;border-radius:22px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
+  ".hero-cta{display:inline-block;background:var(--ink);color:var(--paper);padding:11px 22px;border-radius:4px;font-size:16px;font-weight:700;text-decoration:none;margin-top:8px}",
   // padding-top here (84px, 112px on mobile below) is only the no-JS
   // fallback: the showcase script measures the real header height and
   // overrides it inline (see showcaseScriptHtml) — a fixed guess
   // clipped the English "Menu" heading under the taller wrapped
   // mobile header (2026-12-14).
-  ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:#faf7f2}",
+  ".view-panel{position:absolute;inset:0;overflow-y:auto;padding:84px 16px 28px;background:var(--paper)}",
   ".view-panel .inner{max-width:640px;margin:0 auto}",
-  ".view-panel h2{margin:0 0 12px;font-size:20px}",
-  ".magic img{width:100%;border-radius:12px;display:block;margin:0 0 14px}",
-  ".magic p{font-size:15px;line-height:1.7;color:#444;margin:8px 0}",
-  ".menu-row{display:flex;gap:12px;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:12px;margin:10px 0}",
+  ".view-panel h2{margin:0 0 12px;font-size:20px;font-family:var(--serif);letter-spacing:.06em}",
+  ".magic img{width:100%;border-radius:4px;display:block;margin:0 0 14px}",
+  ".magic p{font-size:15px;line-height:1.75;color:var(--ink);margin:8px 0}",
+  ".menu-row{display:flex;gap:12px;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:12px;margin:10px 0}",
   ".menu-row>div{min-width:0}",
-  ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:none}",
+  ".menu-row img{width:84px;height:84px;object-fit:cover;border-radius:4px;flex:none}",
   ".menu-row h3{margin:0 0 2px;font-size:16px}",
-  ".menu-row .sub{color:#999;font-size:12px}",
-  ".menu-row .desc{color:#666;font-size:13px;line-height:1.5;margin:4px 0}",
-  // ---- News list + text article (0008) ----
-  ".news-item{display:block;background:#fff;border:1px solid #eadfce;border-radius:12px;padding:14px;margin:10px 0;text-decoration:none;color:#222}",
-  ".news-item img{width:100%;height:180px;object-fit:cover;border-radius:8px;display:block;margin-bottom:10px}",
-  ".news-item .news-meta{color:#999;font-size:12px;margin-bottom:4px}",
+  ".menu-row .sub{color:var(--soft);font-size:12px}",
+  ".menu-row .desc{color:var(--soft);font-size:13px;line-height:1.55;margin:4px 0}",
+  // Desktop menu view: product cards grid within each line section
+  // (2 cols from 720px, 3 cols + wider panel from 1080px). The /order
+  // list stays single-column — ordering flow, not browsing.
+  "@media (min-width:720px){.menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.menu-grid .menu-row{margin:0}}",
+  "@media (min-width:1080px){.menu-grid{grid-template-columns:repeat(3,1fr)}.view-panel .inner-wide{max-width:1020px}}",
+  // ---- News list + text article (0008), editorial treatment:
+  // rule-separated items on paper (no cards), accent dates. ----
+  ".news-item{display:block;border-top:1px solid var(--rule);padding:16px 2px;margin:0;text-decoration:none;color:var(--ink)}",
+  ".news-item img{width:100%;height:180px;object-fit:cover;border-radius:4px;display:block;margin-bottom:10px}",
+  ".news-item .news-meta{color:var(--accent);font-size:12px;margin-bottom:4px;letter-spacing:.04em}",
   ".news-item h3{margin:0 0 4px;font-size:17px}",
-  ".news-item .news-summary{color:#666;font-size:14px;line-height:1.6;margin:0}",
-  ".news-pin{display:inline-block;background:#f3e3c8;color:#7a4d16;border-radius:4px;font-size:12px;padding:1px 6px;margin-left:6px;vertical-align:2px}",
-  ".article h2{margin:0 0 6px;font-size:22px;line-height:1.35}",
-  ".article .news-meta{color:#999;font-size:13px;margin:0 0 14px}",
-  ".article img.cover{width:100%;border-radius:10px;display:block;margin-bottom:14px}",
-  ".article p{font-size:15px;line-height:1.8;color:#333;margin:10px 0}",
+  ".news-item .news-summary{color:var(--soft);font-size:14px;line-height:1.6;margin:0}",
+  ".news-pin{display:inline-block;background:var(--tint);color:var(--accent);border-radius:2px;font-size:12px;padding:1px 6px;margin-left:6px;vertical-align:2px}",
+  ".article h2{margin:0 0 6px;font-size:22px;line-height:1.35;font-family:var(--serif)}",
+  ".article .news-meta{color:var(--accent);font-size:13px;margin:0 0 14px}",
+  ".article img.cover{width:100%;border-radius:4px;display:block;margin-bottom:14px}",
+  ".article p{font-size:15px;line-height:1.8;color:var(--ink);margin:10px 0}",
   // ---- Responsive (M2.4) ----
   // Phone: the header wraps to two rows (brand on top, nav below on its
   // own row, left-aligned); the panel's top padding (112px) clears the
   // taller two-row header. The team grid collapses to one column with
   // hairline separators. Nothing here has a fixed width that can force
   // horizontal overflow at 360px.
-  "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid #f0e8dc}.team li:last-child{border-bottom:0}}",
+  "@media (max-width:560px){.showcase-header{padding:10px 12px 8px;flex-wrap:wrap}.showcase-brand .name{font-size:17px}.showcase-nav{flex:1 1 100%;justify-content:flex-start;gap:6px}.showcase-nav button,.showcase-nav a.nav-link{padding:6px 7px;font-size:14px}.hero-copy h1{font-size:28px}.menu-row img{width:64px;height:64px}.view-panel{padding-top:112px}.team ul{grid-template-columns:1fr}.team li{padding:12px 0;border-bottom:1px solid var(--rule)}.team li:last-child{border-bottom:0}}",
   // Narrow phone: smaller drink thumbnails so the row text keeps room.
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
   // Desktop: roomier header, hero copy left-anchored in a max-width column
@@ -351,9 +376,9 @@ const CSS = [
   // keeps its natural aspect ratio (width set, height auto) — the QR
   // poster is portrait (1074x1431), so a forced square would stretch
   // it. Smaller on phones.
-  ".wechat-qr{margin:28px auto 8px;display:flex;flex-direction:column;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:14px 14px 10px;box-shadow:0 4px 16px rgba(0,0,0,.12);max-width:220px}",
-  ".wechat-qr img{width:160px;height:auto;display:block;border-radius:4px}",
-  ".wechat-qr span{font-size:13px;color:#333;text-align:center}",
+  ".wechat-qr{margin:28px auto 8px;display:flex;flex-direction:column;align-items:center;gap:8px;background:var(--card);border:1px solid var(--rule);border-radius:4px;padding:14px 14px 10px;max-width:220px}",
+  ".wechat-qr img{width:160px;height:auto;display:block;border-radius:2px}",
+  ".wechat-qr span{font-size:13px;color:var(--ink);text-align:center}",
   "@media (max-width:560px){.wechat-qr{margin:20px auto 6px;padding:10px 10px 8px}.wechat-qr img{width:120px}.wechat-qr span{font-size:12px}}",
 ].join("\n");
 
@@ -485,7 +510,9 @@ function menuDisplayHtml(
           );
         })
         .join("");
-      return `${sectionHeaderHtml(config, g, lang, hasLineSections)}${rows}`;
+      // .menu-grid: single column on phones, card grid on desktop
+      // (CSS only — the rows themselves are unchanged).
+      return `${sectionHeaderHtml(config, g, lang, hasLineSections)}<div class="menu-grid">${rows}</div>`;
     })
     .join("");
 }
@@ -678,7 +705,7 @@ export function renderShowcasePage(
     `</div></div></section>`;
   const menuView =
     `<section class="showcase-view" id="view-menu"${view === "menu" ? "" : " hidden"}>` +
-    `<div class="view-panel"><div class="inner"><h2>${esc(t.navMenu)}</h2>` +
+    `<div class="view-panel"><div class="inner inner-wide"><h2>${esc(t.navMenu)}</h2>` +
     (products.length === 0
       ? `<p class="center muted">${esc(t.menuPreparing)}</p>`
       : menuDisplayHtml(config, products, opts.lines ?? [], lang)) +
