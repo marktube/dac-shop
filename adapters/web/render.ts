@@ -311,7 +311,8 @@ const CSS = [
   ".home-headline .accent-line{color:var(--accent)}",
   ".home-meta{color:var(--soft);font-size:14px;margin:0 0 24px}",
   ".sec-label{margin:48px 0 6px;color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
-  ".home-footer{display:flex;align-items:center;gap:16px;margin:64px 0 2px;color:var(--soft);font-size:13px;letter-spacing:.14em}",
+  ".inner-home{display:flex;flex-direction:column;min-height:100%}",
+  ".home-footer{display:flex;align-items:center;gap:16px;margin:auto 0 2px;padding-top:64px;color:var(--soft);font-size:13px;letter-spacing:.14em}",
   ".home-footer::before,.home-footer::after{content:'';flex:1;border-top:1px solid var(--rule)}",
   ".news-grid{display:grid;grid-template-columns:1fr}",
   // ---- About Us intro (the old homepage copy, moved 2026-12-16):
