@@ -968,9 +968,10 @@ function productInputFromBody(
   // Length caps matching the admin form maxlengths (validateProduct
   // has none). The form's 描述 was a 200-char single-line input until
   // 2026-12-14; it is a 2000-char textarea now, so the server cap is
-  // 2000 — existing descriptions (~140 chars) pass easily.
-  if (product.description !== undefined && product.description.length > 2000) {
-    throw new MenuError("INVALID_PRODUCT", "描述最多 2000 个字符");
+  // 2000; owner tightened the Chinese cap to 200 on 2026-12-16
+  // (English stays 2000 — translations run longer).
+  if (product.description !== undefined && product.description.length > 200) {
+    throw new MenuError("INVALID_PRODUCT", "描述最多 200 个字符");
   }
   if (descriptionEn !== null && descriptionEn.length > 2000) {
     throw new MenuError("INVALID_PRODUCT", "英文描述最多 2000 个字符");
@@ -1125,7 +1126,7 @@ async function handleProductLineUpsert(
   if (!name.value) return errorJson("INVALID_REQUEST", "产品线名称不能为空", 400);
   const nameEn = text("name_en", 100);
   if ("error" in nameEn) return errorJson("INVALID_REQUEST", nameEn.error, 400);
-  const description = text("description", 1000);
+  const description = text("description", 300);
   if ("error" in description) return errorJson("INVALID_REQUEST", description.error, 400);
   const descriptionEn = text("description_en", 1000);
   if ("error" in descriptionEn) return errorJson("INVALID_REQUEST", descriptionEn.error, 400);

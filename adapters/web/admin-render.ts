@@ -451,7 +451,7 @@ export function renderAdminMenu(
       : `<label>产品线 ID（英文小写 + 连字符，如 qiyu；创建后不可改） <input type="text" name="line_id" required maxlength="100" pattern="[a-z0-9-]+"></label>`) +
     `<label>名称 <input type="text" name="name" value="${esc(l?.name ?? "")}" required maxlength="100"></label>` +
     `<label>英文名 <input type="text" name="name_en" value="${esc(l?.name_en ?? "")}" maxlength="100"></label>` +
-    `<label>描述（显示在菜单页该产品线标题下） <textarea name="description" maxlength="1000">${esc(l?.description ?? "")}</textarea></label>` +
+    `<label>描述（显示在菜单页该产品线标题下） <textarea name="description" maxlength="300">${esc(l?.description ?? "")}</textarea></label>` +
     `<label>英文描述 <textarea name="description_en" maxlength="1000">${esc(l?.description_en ?? "")}</textarea></label>` +
     `<label>排序 <input type="number" name="sort_order" value="${l?.sort_order ?? 99}" required></label>` +
     (l?.image_key
@@ -507,7 +507,7 @@ export function renderAdminMenu(
         `<label>英文徽章 <input type="text" name="badge_en" value="${esc(p.badge_en ?? "")}" maxlength="50"></label>` +
         `<label>风味标签（逗号分隔） <input type="text" name="tags" value="${esc((() => { try { return (JSON.parse(p.tags) as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
         `<label>英文风味标签（逗号分隔） <input type="text" name="tags_en" value="${esc((() => { try { return (JSON.parse(p.tags_en ?? "[]") as string[]).join("，"); } catch { return ""; } })())}" maxlength="200"></label>` +
-        `<label>描述 <textarea name="description" maxlength="2000">${esc(p.description ?? "")}</textarea></label>` +
+        `<label>描述 <textarea name="description" maxlength="200">${esc(p.description ?? "")}</textarea></label>` +
         `<label>英文描述 <textarea name="description_en" maxlength="2000">${esc(p.description_en ?? "")}</textarea></label>` +
         `<label>排序 <input type="number" name="sort_order" value="${p.sort_order}" required></label>` +
         `<label>选项组（JSON；改动前请先核对格式，见 M3 说明） <textarea name="option_groups">${esc(p.option_groups)}</textarea></label>` +
@@ -667,7 +667,7 @@ export function renderAdminMenu(
     `<label>英文徽章 <input type="text" name="badge_en" maxlength="50"></label>` +
     `<label>风味标签（逗号分隔） <input type="text" name="tags" maxlength="200"></label>` +
     `<label>英文风味标签（逗号分隔） <input type="text" name="tags_en" maxlength="200"></label>` +
-    `<label>描述 <textarea name="description" maxlength="2000"></textarea></label>` +
+    `<label>描述 <textarea name="description" maxlength="200"></textarea></label>` +
     `<label>英文描述 <textarea name="description_en" maxlength="2000"></textarea></label>` +
     `<label>排序 <input type="number" name="sort_order" value="99" required></label>` +
     `<label>选项组（JSON，默认为空数组） <textarea name="option_groups">[]</textarea></label>` +

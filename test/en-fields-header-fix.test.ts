@@ -140,15 +140,15 @@ test("admin product forms render English badge/tags/description, pre-filled", ()
   );
   // 描述 is a textarea now (was a 200-char single-line input).
   assert.ok(
-    html.includes('<textarea name="description" maxlength="2000">茉莉花茶鲜奶茶。</textarea>'),
-    "edit form description is a 2000-char textarea",
+    html.includes('<textarea name="description" maxlength="200">茉莉花茶鲜奶茶。</textarea>'),
+    "edit form description is a 200-char textarea",
   );
   assert.ok(!html.includes('<input type="text" name="description"'), "no single-line description input remains");
   // Create form: same fields, empty.
   assert.ok(html.includes('<input type="text" name="badge_en" maxlength="50">'), "create form badge_en");
   assert.ok(html.includes('<input type="text" name="tags_en" maxlength="200">'), "create form tags_en");
   assert.ok(html.includes('<textarea name="description_en" maxlength="2000"></textarea>'), "create form description_en");
-  assert.ok(html.includes('<textarea name="description" maxlength="2000"></textarea>'), "create form description textarea");
+  assert.ok(html.includes('<textarea name="description" maxlength="200"></textarea>'), "create form description textarea");
   // Form JS splits tags_en on commas like tags.
   assert.ok(html.includes("body.tags_en=String(body.tags_en||'').split(/[,，]/)"), "form JS splits tags_en");
 });
@@ -246,7 +246,7 @@ test("description/badge length caps reject over-long copy, accept long-but-legal
     available: 1,
   };
   const cases: [Record<string, unknown>, string][] = [
-    [{ description: "描".repeat(2001) }, "描述最多 2000 个字符"],
+    [{ description: "描".repeat(201) }, "描述最多 200 个字符"],
     [{ description_en: "d".repeat(2001) }, "英文描述最多 2000 个字符"],
     [{ badge: "徽".repeat(51) }, "徽章最多 50 个字符"],
     [{ badge_en: "b".repeat(51) }, "英文徽章最多 50 个字符"],
@@ -256,11 +256,11 @@ test("description/badge length caps reject over-long copy, accept long-but-legal
     assert.equal(out.status, 400, `expected 400 for ${message}, got ${out.status}`);
     assert.ok(out.text.includes(message), `error should say ${message}: ${out.text.slice(0, 200)}`);
   }
-  // At the cap is fine (the old form capped 描述 at 200 — a 500-char
-  // description must save now).
+  // At the cap is fine (owner set 描述 cap to 200 on 2026-12-16;
+  // English description cap stays 2000).
   const ok = await callAdmin(db, "POST", "/api/admin/products", {
     ...base,
-    description: "描".repeat(500),
+    description: "描".repeat(200),
     description_en: "d".repeat(2000),
     badge: "徽".repeat(50),
     badge_en: "b".repeat(50),
