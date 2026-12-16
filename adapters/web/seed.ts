@@ -185,6 +185,7 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
     out["brand.team"] = JSON.stringify(brand.team);
   }
   set("shop.address", brand.shop?.address);
+  set("shop.address_en", brand.shop?.address_en);
   set("shop.opening_hours", brand.shop?.opening_hours);
   set("shop.contact", brand.shop?.contact);
   set("shop.contact_en", brand.shop?.contact_en);

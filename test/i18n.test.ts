@@ -84,7 +84,7 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes('<picture><source media="(min-width: 900px)" srcset="/assets/images/5154ce3a52a5-hero-landscape.webp">'), "desktop landscape hero source");
   assert.ok(out.text.includes("显著提神，P &lt; 0.01"), "tagline headline (HTML-escaped)");
   assert.ok(out.text.includes("菠萝 × 风筝"), "intro copy");
-  assert.ok(out.text.includes("启迪科技大厦 16 楼"), "address");
+  assert.ok(out.text.includes("启迪科技大厦C座16层"), "address");
   assert.ok(out.text.includes("9:00-17:00"), "opening hours");
   assert.ok(out.text.includes("微信公众号：第一深情咖啡厅"), "contact is the Official Account");
   assert.ok(!out.text.includes("13800000000"), "no personal phone number on the page");

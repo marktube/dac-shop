@@ -118,6 +118,7 @@ export interface ShopConfig {
   /** Series id -> English series name (menu.series_en, M2.2). */
   seriesNamesEn: Record<string, string>;
   address: string;
+  addressEn: string;
   openingHours: string;
   contact: string;
   contactEn: string;
@@ -190,6 +191,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   team: [],
   seriesNamesEn: {},
   address: "",
+  addressEn: "",
   openingHours: "",
   contact: "",
   contactEn: "",
@@ -323,6 +325,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     team: parseTeam(pick("brand.team")),
     seriesNamesEn: parseStringMap(pick("menu.series_en")),
     address: pick("shop.address") ?? "",
+    addressEn: pick("shop.address_en") ?? "",
     openingHours: pick("shop.opening_hours") ?? "",
     contact: pick("shop.contact") ?? "",
     contactEn: pick("shop.contact_en") ?? "",

@@ -20,7 +20,9 @@
     "magic_text": "Flair Go 手动意式咖啡机。不插电，不靠泵——靠手压杠杆把热水压过咖啡粉，表头上的压力指针就是萃取的刻度。桌面上摆一台，就能随时压一杯意式浓缩：压力到了，油脂就来了。这就是店里的萃取魔法。",
     "magic_title_en": "Brewing Magic",
     "magic_text_en": "Flair Go manual espresso maker. No power, no pump — a hand lever pushes hot water through the grounds, and the pressure gauge is the measure of the extraction. One on the desk, and an espresso is always within reach: when the pressure is right, the crema follows. That's the extraction magic of the house.",
-    "magic_image_key": "images/292da2177840-flair-go.webp"
+    "magic_image_key": "images/292da2177840-flair-go.webp",
+    "headline": "我们来自各处，\n于此汇为一点。",
+    "headline_en": "We came from different places,\nand here converged as one point."
   },
   "fulfillment": {
     "modes": [
@@ -42,14 +44,15 @@
     "unit": "CNY"
   },
   "shop": {
-    "address": "启迪科技大厦 16 楼",
+    "address": "启迪科技大厦C座16层",
     "contact": "微信公众号：第一深情咖啡厅",
     "locale": "zh-CN",
     "opening_hours": "9:00-17:00",
     "pickup_note": "到店自取",
     "timezone": "Asia/Shanghai",
     "contact_en": "WeChat Official Account: 第一深情咖啡厅",
-    "pickup_note_en": "Pickup in store"
+    "pickup_note_en": "Pickup in store",
+    "address_en": "16F, Block C, Qidi Technology Building"
   },
   "team": [
     {
@@ -191,6 +194,15 @@
     },
     {
       "name": "张般若",
+      "roles": [
+        "高级品鉴师"
+      ],
+      "roles_en": [
+        "Senior Taster"
+      ]
+    },
+    {
+      "name": "李晨曦",
       "roles": [
         "高级品鉴师"
       ],

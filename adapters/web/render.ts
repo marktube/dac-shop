@@ -311,6 +311,8 @@ const CSS = [
   ".home-headline .accent-line{color:var(--accent)}",
   ".home-meta{color:var(--soft);font-size:14px;margin:0 0 24px}",
   ".sec-label{margin:48px 0 6px;color:var(--accent);font-size:12px;letter-spacing:.22em;text-transform:uppercase}",
+  ".home-footer{display:flex;align-items:center;gap:16px;margin:64px 0 8px;color:var(--soft);font-size:13px;letter-spacing:.14em}",
+  ".home-footer::before,.home-footer::after{content:'';flex:1;border-top:1px solid var(--rule)}",
   ".news-grid{display:grid;grid-template-columns:1fr}",
   // ---- About Us intro (the old homepage copy, moved 2026-12-16):
   // hero image as a plain banner, copy typeset on paper below it. ----
@@ -365,7 +367,7 @@ const CSS = [
   "@media (max-width:400px){.menu-row{gap:10px;padding:10px}.menu-row img{width:56px;height:56px}.menu-row h3{font-size:15px}}",
   // Desktop: roomier header, wider panel content, bigger home
   // headline and about banner (2026-12-16 home redesign).
-  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:60px;margin-top:52px}.home-meta{font-size:16px}.sec-label{font-size:13px}.home-news .news-item h3{font-size:20px}.home-news .news-summary{font-size:15px}.home-news .news-meta{font-size:13px}.view-panel .inner{max-width:720px}}",
+  "@media (min-width:900px){.showcase-header{padding:14px 32px}.home-headline{font-size:60px;margin-top:52px}.home-meta{font-size:16px}.sec-label{font-size:13px;margin-top:80px}.home-news .news-item h3{font-size:20px}.home-news .news-summary{font-size:15px}.home-news .news-meta{font-size:13px}.view-panel .inner{max-width:720px}}",
   // WeChat QR: a centred card inside the About Us view. The image
   // keeps its natural aspect ratio (width set, height auto) — the QR
   // poster is portrait (1074x1431), so a forced square would stretch
@@ -423,12 +425,13 @@ function heroHtml(config: ShopConfig, lang: Lang): string {
   const tagline = lang === "en" && config.taglineEn ? config.taglineEn : config.tagline;
   const story = lang === "en" && config.storyEn ? config.storyEn : config.story;
   const pickupNote = lang === "en" && config.pickupNoteEn ? config.pickupNoteEn : config.pickupNote;
+  const address = lang === "en" && config.addressEn ? config.addressEn : config.address;
   const parts = [`<header class="hero"><h1>${esc(name)}</h1>`];
   if (slogan) parts.push(`<p class="slogan">${esc(slogan)}</p>`);
   if (tagline) parts.push(`<p class="meta">${esc(tagline)}</p>`);
   if (story) parts.push(`<p class="story">${esc(story)}</p>`);
   const meta: string[] = [];
-  if (config.address) meta.push(esc(config.address));
+  if (address) meta.push(esc(address));
   if (config.openingHours) meta.push(`${esc(t.openingHoursLabel)}${lang === "en" ? ": " : "："}${esc(config.openingHours)}`);
   if (pickupNote) meta.push(esc(pickupNote));
   if (meta.length > 0) parts.push(`<p class="meta">${meta.join(" · ")}</p>`);
@@ -685,12 +688,13 @@ export function renderShowcasePage(
   // Home meta line: address · hours · fulfilment note (screenshot
   // order, no labels); missing parts are skipped.
   const pickupNote = lang === "en" && config.pickupNoteEn ? config.pickupNoteEn : config.pickupNote;
+  const address = lang === "en" && config.addressEn ? config.addressEn : config.address;
   const homeMeta: string[] = [];
-  if (config.address) homeMeta.push(esc(config.address));
+  if (address) homeMeta.push(esc(address));
   if (config.openingHours) homeMeta.push(esc(config.openingHours));
   if (pickupNote) homeMeta.push(esc(pickupNote));
   const meta: string[] = [];
-  if (config.address) meta.push(esc(config.address));
+  if (address) meta.push(esc(address));
   if (config.openingHours) meta.push(`${esc(t.openingHoursLabel)}${lang === "en" ? ": " : "："}${esc(config.openingHours)}`);
   if (contact) meta.push(esc(contact));
   const header =
@@ -717,6 +721,7 @@ export function renderShowcasePage(
       ? `<div class="news-grid">${newsListHtml(announcements, lang)}</div>`
       : newsListHtml(announcements, lang)) +
     `</section>` +
+    `<p class="home-footer"><span>${lang === "en" ? "I have a bottom line" : "我是有底线的"}</span></p>` +
     `</div></div></section>`;
   // About Us: the old homepage intro (hero banner + eyebrow/tagline/
   // slogan/story/intro paragraphs/meta) on top, team + QR after it.

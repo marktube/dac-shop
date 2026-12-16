@@ -489,7 +489,7 @@ test("home: headline setting renders split lines; About Us carries the old intro
   assert.equal(home.status, 200);
   assert.match(home.text, /<h1 class="home-headline"><span>我们来自各处，<\/span><span class="accent-line">于此汇为一点。<\/span><\/h1>/);
   // Meta line from config: address · hours · fulfilment note.
-  assert.match(home.text, /启迪科技大厦 16 楼 · 9:00-17:00 · 到店自取/);
+  assert.match(home.text, /启迪科技大厦C座16层 · 9:00-17:00 · 到店自取/);
   // Hero image and intro copy moved to About Us, not on the homepage.
   const introAt = home.text.indexOf('id="view-intro"');
   const teamAt = home.text.indexOf('id="view-team"');
@@ -501,8 +501,12 @@ test("home: headline setting renders split lines; About Us carries the old intro
   assert.ok(teamSection.includes('class="about-hero"'), "hero banner in About Us");
   assert.ok(teamSection.includes("咖啡厅介绍"), "eyebrow in About Us");
   assert.ok(teamSection.includes("欢迎来到第一深情咖啡厅"), "intro copy in About Us");
-  // English headline falls back to the Chinese headline when unset,
-  // and headline_en wins when set.
+  // Seed ships headline_en, so the English home shows it (and the
+  // English address); clearing it falls back to the Chinese headline.
+  const enSeed = await callWeb(db, new Request("https://shop.test/?lang=en"));
+  assert.match(enSeed.text, /We came from different places,/);
+  assert.match(enSeed.text, /16F, Block C, Qidi Technology Building/);
+  await db.setSetting("brand.headline_en", "");
   const enFallback = await callWeb(db, new Request("https://shop.test/?lang=en"));
   assert.match(enFallback.text, /我们来自各处，/);
   await db.setSetting("brand.headline_en", "From everywhere,\nwe converge here.");

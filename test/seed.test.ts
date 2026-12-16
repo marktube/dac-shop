@@ -128,7 +128,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["shop.opening_hours"], "9:00-17:00");
   assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
   assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
-  // M2.2: intro + team seed as settings (team = 14 members, full names).
+  // M2.2: intro + team seed as settings (team = 15 members, full names).
   // M2.3: 陈业昕's 技术总监 removed (he kept 实习咖啡师 only, promoted
   // to 咖啡师 2026-12-16);
   // 杨扬 added as 咖啡豆供应商. M2.5: 刘彦超's two entries merged
@@ -155,7 +155,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
     link?: string;
     referral_code?: string;
   }[];
-  assert.equal(team.length, 14);
+  assert.equal(team.length, 15);
   assert.equal(team.find((m) => m.roles.includes("特聘拉花师"))?.name, "赵若男");
   assert.equal(team.find((m) => m.roles.includes("市场总监"))?.name, "蒋婷");
   assert.equal(team.find((m) => m.roles.includes("咖啡豆供应商"))?.name, "杨扬");
@@ -206,7 +206,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 31); // 13 (M1) + 11 bilingual/team keys (M2.2) + 1 hero image key (M2.3) + 5 magic keys (M2.7) + 1 desktop hero image key (M2.12).
+  assert.equal(settingCount.n, 34); // 31 (M2.12) + headline/headline_en/address_en (2026-12-16).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };
