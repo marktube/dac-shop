@@ -80,3 +80,10 @@ are deliberately not tokens.
 `test/style.test.ts` asserts the tokens and serif stack ship in
 `render.ts` and that the hero meta rule is byte-identical, so a
 refactor can't silently drop the theme or the owner's decision.
+
+## Live verification (2026-12-16)
+
+Merged ff-only (ddd6a68) and pushed; Workers Builds deployed in ~1 min.
+Live menu page carries the B tokens (--paper/--accent), .menu-grid
+sections and .series-en labels; /order 200; news list unchanged.
+Owner visual check on phone + desktop pending at time of writing.
