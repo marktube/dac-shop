@@ -128,7 +128,8 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(settings["shop.contact"], "微信公众号：第一深情咖啡厅");
   assert.equal(settings["shop.contact_en"], "WeChat Official Account: 第一深情咖啡厅");
   // M2.2: intro + team seed as settings (team = 14 members, full names).
-  // M2.3: 陈业昕's 技术总监 removed (he keeps 实习咖啡师 only);
+  // M2.3: 陈业昕's 技术总监 removed (he kept 实习咖啡师 only, promoted
+  // to 咖啡师 2026-12-16);
   // 杨扬 added as 咖啡豆供应商. M2.5: 刘彦超's two entries merged
   // into one (chairman + barista + developer); Muse gains 开发者 —
   // the count drops 12 -> 11. M2.7: 郑立勋 added as 蓝瓶咖啡豆特约赞助 —

@@ -144,7 +144,7 @@ test("showcase: /?lang=en renders the English showcase", async () => {
     "Noticeably uplifting, P &lt; 0.01", "Opening hours",
     "Geisha Lab", "Light-Roast Geisha Sparkling Iced Americano",
     "Chairman", "Guest Latte Artist", "Marketing Director",
-    "Board Secretary", "Barista Intern", "Coffee Bean Supplier",
+    "Board Secretary", "Qiyu Product Line Lead", "Coffee Bean Supplier",
     "WeChat Official Account: 第一深情咖啡厅",
   ]) {
     assert.ok(out.text.includes(s), `missing en string: ${s}`);
