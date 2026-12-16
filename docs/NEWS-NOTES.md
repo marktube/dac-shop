@@ -100,3 +100,16 @@ created_at, updated_at)` (migration 0008).
   should stay on top), save. The list entry links to the page
   served verbatim. Re-uploading a file on edit replaces the page;
   清除专题 HTML turns it back into a text announcement.
+
+## Live verification (2026-12-16)
+
+Migration 0008 applied to live D1 before push (b273d34); Workers Builds
+deployed, nav tab 新闻 appeared after ~1 min propagation. First two
+articles published through the real admin API (throwaway owner session,
+deleted after): `founding` （建站博文《咖啡馆接单系统三迁其址》,
+2026-12-02, unpinned) and `qiyu-star-chart` （启遇星图， 2026-12-08,
+pinned). List order pinned-first confirmed on the homepage; both
+`/news/:slug` pages return 200 with `Content-Security-Policy: sandbox
+allow-scripts` + nosniff, HTML served verbatim (qiyu page byte-identical
+to the uploaded file). Same day: 陈业昕 promoted 实习咖啡师→咖啡师，
+赵若男 gained 启遇产品线主理人 (brand.team single-setting update).
