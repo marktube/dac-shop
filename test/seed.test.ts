@@ -131,7 +131,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   // M2.2: intro + team seed as settings (team = 15 members, full names).
   // M2.3: 陈业昕's 技术总监 removed (he kept 实习咖啡师 only, promoted
   // to 咖啡师 2026-12-16);
-  // 杨扬 added as 咖啡豆供应商. M2.5: 刘彦超's two entries merged
+  // 杨扬 added as 供应链管理. M2.5: 刘彦超's two entries merged
   // into one (chairman + barista + developer); Muse gains 开发者 —
   // the count drops 12 -> 11. M2.7: 郑立勋 added as 蓝瓶咖啡豆特约赞助 —
   // the count goes back 11 -> 12. 2026-12-03: 刘欣欣 added as
@@ -158,7 +158,7 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.equal(team.length, 15);
   assert.equal(team.find((m) => m.roles.includes("特聘拉花师"))?.name, "赵若男");
   assert.equal(team.find((m) => m.roles.includes("市场总监"))?.name, "蒋婷");
-  assert.equal(team.find((m) => m.roles.includes("咖啡豆供应商"))?.name, "杨扬");
+  assert.equal(team.find((m) => m.roles.includes("供应链管理"))?.name, "杨扬");
   assert.equal(team.find((m) => m.roles.includes("蓝瓶咖啡豆特约赞助"))?.name, "郑立勋");
   assert.equal(team.find((m) => m.roles.includes("高级咖啡品鉴师"))?.name, "刘欣欣");
   assert.ok(!team.some((m) => m.roles.includes("技术总监")), "no CTO role on the public page");

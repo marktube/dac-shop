@@ -103,7 +103,7 @@ test("showcase: / defaults to Chinese, hero + intro + team + menu views, no orde
   assert.ok(out.text.includes("特聘拉花师"), "latte-artist title");
   assert.ok(!out.text.includes("拉花师傅"), "no 师傅 suffix anywhere");
   assert.ok(!out.text.includes("亭子"), "nickname 亭子 is not on the public page");
-  assert.ok(out.text.includes("咖啡豆供应商"), "bean supplier role");
+  assert.ok(out.text.includes("供应链管理"), "supply chain role");
   assert.ok(!out.text.includes("技术总监"), "no CTO role on the public page");
   assert.ok(!out.text.includes("Chief Technology Officer"), "no CTO role in English either");
   // M2.5: 刘彦超's two entries merged into one (chairman + barista +
@@ -144,7 +144,7 @@ test("showcase: /?lang=en renders the English showcase", async () => {
     "Noticeably uplifting, P &lt; 0.01", "Opening hours",
     "Geisha Lab", "Light-Roast Geisha Sparkling Iced Americano",
     "Chairman", "Guest Latte Artist", "Marketing Director",
-    "Board Secretary", "Qiyu Product Line Lead", "Coffee Bean Supplier",
+    "Board Secretary", "Qiyu Product Line Lead", "Supply Chain Management",
     "WeChat Official Account: 第一深情咖啡厅",
   ]) {
     assert.ok(out.text.includes(s), `missing en string: ${s}`);
