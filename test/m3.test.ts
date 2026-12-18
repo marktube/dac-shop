@@ -438,7 +438,7 @@ test("m3: menu CRUD — create, update, and validation failures", async () => {
   assert.equal(idChange.status, 400);
 });
 
-test("m3: staff codes — issue once, join once, staff is limited to orders", async () => {
+test("m3: staff codes — 16 chars, reusable until superseded, staff is limited to orders", async () => {
   const db = seedDb();
   await placeOrder(db, UUID1);
   const { cookie, csrf } = await loginOwner(db);
@@ -446,7 +446,7 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
   const issued = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));
   assert.equal(issued.status, 200);
   const code = String(issued.json?.code ?? "");
-  assert.equal(code.length, 8);
+  assert.equal(code.length, 16);
   // The code hash is stored, never the code itself.
   assert.equal(await db.consumeBindCode(hashToken("WRONGCODE"), NOW, "staff"), null);
   const joined = await callAdmin(db, formReq("/staff/join", { code }));
@@ -456,9 +456,10 @@ test("m3: staff codes — issue once, join once, staff is limited to orders", as
   const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
   const staffSession = await db.getSessionByHash(hashSessionToken(staffToken));
   assert.equal(staffSession?.role, "staff");
-  // Reusing the same code fails (single-use, atomic).
+  // The code is reusable (2026-12-18): a second join with the same
+  // code succeeds, so several staff can share one code.
   const reuse = await callAdmin(db, formReq("/staff/join", { code }));
-  assert.equal(reuse.status, 403);
+  assert.equal(reuse.status, 302, reuse.text);
   // Staff can see orders, confirm payment, and move them…
   const list = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }));
   assert.equal(list.status, 200);

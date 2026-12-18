@@ -14,8 +14,12 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 /** Session lifetime: 12 hours. */
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-/** Staff bind-code lifetime: 10 minutes. */
-export const BIND_CODE_TTL_MS = 10 * 60 * 1000;
+/** Staff/manager join code + joined-session lifetime (2026-12-18):
+ *  effectively permanent — both stay valid until the owner generates a
+ *  new join code for that role, which invalidates the old unused codes
+ *  and revokes that role's sessions. Stored as a far-future expiry so
+ *  the existing expires_at checks keep working. */
+export const JOIN_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 /** Login / staff-join attempts allowed per IP per window. */
 export const LOGIN_MAX_ATTEMPTS = 5;
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;

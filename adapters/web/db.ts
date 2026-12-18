@@ -337,11 +337,15 @@ export interface ShopDb {
   revokeSession(idHash: string): Promise<void>;
   revokeAllSessions(role?: string): Promise<void>;
   createBindCode(codeHash: string, identityId: string, expiresAt: number, role?: string): Promise<void>;
-  /** Atomically consumes a bind code (once, before expiry). When `role`
-   *  is given, only a code granting that role is consumed — a wrong-role
-   *  attempt leaves the code untouched. Returns the bound identity id
-   *  plus the role the code grants, or null when the code is unknown,
-   *  used, expired, or grants another role. */
+  /** Marks every unused bind code granting `role` as used, so issuing a
+   *  fresh join code supersedes all earlier ones (2026-12-18). */
+  invalidateBindCodes(role: string): Promise<void>;
+  /** Validates a bind code for a join. Codes are reusable until the
+   *  owner issues a new code for the role (invalidateBindCodes). When
+   *  `role` is given, only a code granting that role validates — a
+   *  wrong-role attempt leaves the code untouched. Returns the bound
+   *  identity id plus the role the code grants, or null when the code
+   *  is unknown, superseded, expired, or grants another role. */
   consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null>;
   createIdentity(id: string, openidHash?: string | null): Promise<void>;
   listPendingOutbox(limit: number): Promise<OutboxRow[]>;
@@ -1289,22 +1293,25 @@ export class D1ShopDb implements ShopDb {
       .run();
   }
 
+  async invalidateBindCodes(role: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE bind_codes SET used = 1 WHERE role = ? AND used = 0")
+      .bind(role)
+      .run();
+  }
+
   async consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null> {
-    // Atomic single-use: only an unused, unexpired row flips to used —
-    // and only when it grants the requested role, so a wrong-role
-    // attempt does not burn the code.
-    const updated = await this.db
+    // Reusable until superseded (2026-12-18): the code stays valid for
+    // repeated joins until the owner issues a new code for the role,
+    // which marks this row used via invalidateBindCodes. A wrong-role
+    // attempt leaves the code untouched.
+    const row = await this.db
       .prepare(
         role === undefined
-          ? "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ?"
-          : "UPDATE bind_codes SET used = 1 WHERE code_hash = ? AND used = 0 AND expires_at > ? AND role = ?",
+          ? "SELECT identity_id, role FROM bind_codes WHERE code_hash = ? AND used = 0 AND expires_at > ?"
+          : "SELECT identity_id, role FROM bind_codes WHERE code_hash = ? AND used = 0 AND expires_at > ? AND role = ?",
       )
       .bind(codeHash, nowMs, ...(role === undefined ? [] : [role]))
-      .run();
-    if ((updated.meta?.changes ?? 0) === 0) return null;
-    const row = await this.db
-      .prepare("SELECT identity_id, role FROM bind_codes WHERE code_hash = ?")
-      .bind(codeHash)
       .first<{ identity_id: string; role: string }>();
     if (!row) return null;
     return { identityId: row.identity_id, role: row.role };
@@ -2107,11 +2114,17 @@ export class MemoryShopDb implements ShopDb {
     this.bindCodes.set(codeHash, { identity_id: identityId, expires_at: expiresAt, used: 0, role });
   }
 
+  async invalidateBindCodes(role: string): Promise<void> {
+    for (const code of this.bindCodes.values()) {
+      if (code.role === role && code.used === 0) code.used = 1;
+    }
+  }
+
   async consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null> {
     const code = this.bindCodes.get(codeHash);
     if (!code || code.used !== 0 || code.expires_at <= nowMs) return null;
     if (role !== undefined && code.role !== role) return null;
-    code.used = 1;
+    // Reusable until superseded: do not mark used here.
     return { identityId: code.identity_id, role: code.role };
   }
 

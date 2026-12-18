@@ -25,7 +25,7 @@ import { MenuError, validateProduct, type MenuOptionGroup, type MenuProduct } fr
 import { hashToken } from "../../core/identity.ts";
 import {
   ADMIN_COOKIE_NAME,
-  BIND_CODE_TTL_MS,
+  JOIN_TTL_MS,
   RateLimiter,
   SESSION_TTL_MS,
   adminSessionCookie,
@@ -137,7 +137,7 @@ async function readJsonBody(request: Request): Promise<unknown> {
 }
 
 function generateStaffCode(): string {
-  const bytes = randomBytes(8);
+  const bytes = randomBytes(16);
   let out = "";
   for (const b of bytes) out += STAFF_CODE_ALPHABET[b % STAFF_CODE_ALPHABET.length];
   return out;
@@ -244,7 +244,7 @@ export async function handleAdminRequest(
   if (path === "/admin/staff/join") {
     return redirect("/staff/join");
   }
-  // Manager join lives at /manager/join — same one-time-code flow as
+  // Manager join lives at /manager/join — same join-code flow as
   // staff, but the code grants the manager role (menu only).
   if (method === "GET" && path === "/manager/join") {
     return htmlResponse(renderManagerJoin(config, {}));
@@ -579,7 +579,7 @@ async function handleLogin(
   });
 }
 
-/** Join flow, shared by staff and manager: consume a one-time bind code
+/** Join flow, shared by staff and manager: validate the reusable bind code
  *  and create a session with the role the code grants. The code carries
  *  its role, so a staff code cannot be used at /manager/join (or a
  *  manager code at /staff/join) — a role mismatch is an invalid code. */
@@ -605,12 +605,12 @@ async function handleJoin(
     return htmlResponse(render(config, { error: "提交失败，请重试" }), 400);
   }
   if (!code) {
-    return htmlResponse(render(config, { error: "请填写一次性码" }), 400);
+    return htmlResponse(render(config, { error: "请填写加入码" }), 400);
   }
   const bound = await db.consumeBindCode(hashToken(code), nowMs, role);
   if (!bound) {
     limiter.recordFailure(key, nowMs);
-    return htmlResponse(render(config, { error: "码无效、已用过或已过期，请找店主重新发一个" }), 403);
+    return htmlResponse(render(config, { error: "码无效或已被新码取代，请找店主确认最新的加入码" }), 403);
   }
   limiter.reset(key);
   await db.createIdentity(bound.identityId, null);
@@ -619,11 +619,14 @@ async function handleJoin(
     idHash: hashSessionToken(token),
     identityId: bound.identityId,
     role,
-    expiresAt: nowMs + SESSION_TTL_MS,
+    // Joined sessions last until the owner issues a new join code for
+    // this role (which revokes them); the cookie itself is capped at
+    // 400 days, the browser maximum.
+    expiresAt: nowMs + JOIN_TTL_MS,
     createdAt: nowMs,
   });
   return redirect(homeFor(role), {
-    "set-cookie": adminSessionCookie(token, SESSION_TTL_MS / 1000),
+    "set-cookie": adminSessionCookie(token, 400 * 24 * 60 * 60),
   });
 }
 
@@ -823,13 +826,17 @@ async function handleAdminApi(
     }
     const code = generateStaffCode();
     const identityId = crypto.randomUUID();
-    await db.createBindCode(hashToken(code), identityId, nowMs + BIND_CODE_TTL_MS);
+    // Issuing a new code supersedes the role's earlier unused codes
+    // and revokes its joined sessions (2026-12-18).
+    await db.invalidateBindCodes("staff");
+    await db.revokeAllSessions("staff");
+    await db.createBindCode(hashToken(code), identityId, nowMs + JOIN_TTL_MS);
     // The code is shown exactly once, in this response. It is never
     // stored in plaintext — only its hash is in bind_codes.
-    return jsonResponse({ code, expires_at: nowMs + BIND_CODE_TTL_MS });
+    return jsonResponse({ code, expires_at: nowMs + JOIN_TTL_MS });
   }
 
-  // Manager codes: same one-time-code flow as staff codes, but the row
+  // Manager codes: same join-code flow as staff codes, but the row
   // carries role "manager", so the code only joins at /manager/join.
   if (path === "/api/admin/manager-codes") {
     if (!isOwner) {
@@ -837,8 +844,10 @@ async function handleAdminApi(
     }
     const code = generateStaffCode();
     const identityId = crypto.randomUUID();
-    await db.createBindCode(hashToken(code), identityId, nowMs + BIND_CODE_TTL_MS, "manager");
-    return jsonResponse({ code, expires_at: nowMs + BIND_CODE_TTL_MS });
+    await db.invalidateBindCodes("manager");
+    await db.revokeAllSessions("manager");
+    await db.createBindCode(hashToken(code), identityId, nowMs + JOIN_TTL_MS, "manager");
+    return jsonResponse({ code, expires_at: nowMs + JOIN_TTL_MS });
   }
 
   if (path === "/api/admin/alerts/deliver") {

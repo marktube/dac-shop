@@ -128,7 +128,7 @@ async function loginManager(
   const issued = await callAdmin(db, req("POST", "/api/admin/manager-codes", {}, ownerHeaders));
   assert.equal(issued.status, 200, issued.text);
   const code = String(issued.json?.code);
-  assert.equal(code.length, 8);
+  assert.equal(code.length, 16);
   const joined = await callAdmin(db, formReq("/manager/join", { code }));
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/manager");
@@ -204,8 +204,8 @@ test("manager-mode: full join flow ends at /manager, and logout returns to /mana
   const issued = await callAdmin(db, req("POST", "/api/admin/manager-codes", {}, { cookie, "x-csrf-token": csrf }));
   assert.equal(issued.status, 200, issued.text);
   const code = String(issued.json?.code);
-  assert.equal(code.length, 8);
-  // The code hash is stored, never the code itself — and it is single-use.
+  assert.equal(code.length, 16);
+  // The code hash is stored, never the code itself — and it is reusable.
   const joined = await callAdmin(db, formReq("/manager/join", { code }));
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/manager");
@@ -213,7 +213,7 @@ test("manager-mode: full join flow ends at /manager, and logout returns to /mana
   const managerCookie = `admin_session=${encodeURIComponent(managerToken)}`;
   assert.equal((await db.getSessionByHash(hashSessionToken(managerToken)))?.role, "manager");
   const reuse = await callAdmin(db, formReq("/manager/join", { code }));
-  assert.equal(reuse.status, 403);
+  assert.equal(reuse.status, 302, reuse.text);
   // The manager area is the menu: products, /manager links, 产品经理 label.
   const page = await callAdmin(db, new Request("https://shop.test/manager", { headers: { cookie: managerCookie } }));
   assert.equal(page.status, 200, page.text);
@@ -380,11 +380,36 @@ test("manager-mode: staff cannot access /manager; owner behaviour unchanged", as
   for (const path of ["/api/admin/staff-codes", "/api/admin/manager-codes"]) {
     const res = await callAdmin(db, req("POST", path, {}, { cookie: owner.cookie, "x-csrf-token": owner.csrf }));
     assert.equal(res.status, 200, `${path}: ${res.text}`);
-    assert.equal(String(res.json?.code ?? "").length, 8);
+    assert.equal(String(res.json?.code ?? "").length, 16);
   }
   // An authed manager visiting the owner login is sent to /manager.
   const manager = await loginManager(db);
   const loginPage = await callAdmin(db, new Request("https://shop.test/admin/login", { headers: { cookie: manager.cookie } }));
   assert.equal(loginPage.status, 302);
   assert.equal(loginPage.headers.get("location"), "/manager");
+});
+
+test("join codes: issuing a new code supersedes the old code and revokes joined sessions", async () => {
+  const db = seedDb();
+  const { cookie, csrf } = await loginOwner(db);
+  const ownerHeaders = { cookie, "x-csrf-token": csrf };
+  const first = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));
+  const code1 = String(first.json?.code);
+  const joined = await callAdmin(db, formReq("/staff/join", { code: code1 }));
+  assert.equal(joined.status, 302, joined.text);
+  const staffToken = sessionTokenFrom(joined);
+  const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
+  assert.equal((await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }))).status, 200);
+  // Owner issues a fresh staff code: old code dies, joined session revoked.
+  const second = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));
+  const code2 = String(second.json?.code);
+  assert.notEqual(code2, code1);
+  assert.equal((await callAdmin(db, formReq("/staff/join", { code: code1 }))).status, 403);
+  assert.equal((await db.getSessionByHash(hashSessionToken(staffToken)))?.revoked, 1);
+  // The new code joins fine, and manager codes are unaffected by staff rotation.
+  assert.equal((await callAdmin(db, formReq("/staff/join", { code: code2 }))).status, 302);
+  const mgr = await callAdmin(db, req("POST", "/api/admin/manager-codes", {}, ownerHeaders));
+  const mgrCode = String(mgr.json?.code);
+  await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));
+  assert.equal((await callAdmin(db, formReq("/manager/join", { code: mgrCode }))).status, 302);
 });

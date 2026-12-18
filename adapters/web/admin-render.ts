@@ -237,11 +237,11 @@ export function renderAdminOrders(
     // The manager code below is the same flow for the manager role.
     (ctx.role === "owner"
       ? `<details><summary>店员加入码</summary>` +
-        `<p class="muted">生成一个 8 位一次性码，店员在 10 分钟内到 <code>/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，过期或用过就作废。</p>` +
+        `<p class="muted">生成一个 16 位加入码，店员到 <code>/staff/join</code> 输入即可进入店员模式（只能看单、确认付款、取消订单、推订单状态）。码只显示一次，可多人共用、长期有效，直到你生成新的店员加入码为止——生成新码时，旧码和已加入的店员会话会同时失效。</p>` +
         `<div class="btn-row"><button class="btn" type="button" id="issue-staff-code">生成加入码</button></div>` +
         `<div class="ok" id="staff-code-ok"></div><div class="error" id="staff-code-error" role="alert"></div></details>` +
         `<details><summary>产品经理加入码</summary>` +
-        `<p class="muted">生成一个 8 位一次性码，产品经理在 10 分钟内到 <code>/manager/join</code> 输入即可进入产品经理模式（只能查看和修改菜单、发布公告，不能看单、改设置）。码只显示一次，过期或用过就作废。</p>` +
+        `<p class="muted">生成一个 16 位加入码，产品经理到 <code>/manager/join</code> 输入即可进入产品经理模式（只能查看和修改菜单、发布公告，不能看单、改设置）。码只显示一次，可多人共用、长期有效，直到你生成新的产品经理加入码为止——生成新码时，旧码和已加入的产品经理会话会同时失效。</p>` +
         `<div class="btn-row"><button class="btn" type="button" id="issue-manager-code">生成加入码</button></div>` +
         `<div class="ok" id="manager-code-ok"></div><div class="error" id="manager-code-error" role="alert"></div></details>`
       : "");
@@ -271,7 +271,7 @@ function joinCodesScriptHtml(): string {
     "    btn.disabled=true;ok.textContent='';err.textContent='';",
     "    fetch(endpoint,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-csrf-token':csrf},body:JSON.stringify({})})",
     "      .then(function(res){return res.json().then(function(d){return {status:res.status,data:d};});})",
-    "      .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（10 分钟内有效，只显示一次）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
+    "      .then(function(out){btn.disabled=false;if(out.status===200){ok.textContent='加入码：'+out.data.code+'（长期有效，只显示一次；生成新码后旧码与已加入会话失效）';return;}err.textContent=(out.data&&out.data.message)||'生成失败。';})",
     "      .catch(function(){btn.disabled=false;err.textContent='网络异常，请重试。';});",
     "  });",
     "}",
@@ -1002,7 +1002,7 @@ function renderJoinPage(
     `<h2>${esc(opts.title)}</h2>` +
     `<p class="muted">${esc(opts.hint)}</p>` +
     `<form class="admin" method="post" action="${esc(opts.action)}">` +
-    `<label>一次性码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
+    `<label>加入码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
     `<div class="btn-row"><button class="btn" type="submit">加入</button></div></form>` +
     (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +
     `</section></main>`;
@@ -1014,7 +1014,7 @@ export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): s
   return renderJoinPage(config, {
     title: "店员加入",
     action: "/staff/join",
-    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看订单、推进状态。码 10 分钟内有效，只能用一次。",
+    hint: "输入店主在管理页发给你的 16 位加入码，加入后可在本设备上查看订单、推进状态。加入后长期有效，直到店主生成新的加入码为止。",
     error: opts.error,
   });
 }
@@ -1024,7 +1024,7 @@ export function renderManagerJoin(config: ShopConfig, opts: { error?: string }):
   return renderJoinPage(config, {
     title: "产品经理加入",
     action: "/manager/join",
-    hint: "输入店主在管理页发给你的 8 位一次性码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）、发布公告。码 10 分钟内有效，只能用一次。",
+    hint: "输入店主在管理页发给你的 16 位加入码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）、发布公告。加入后长期有效，直到店主生成新的加入码为止。",
     error: opts.error,
   });
 }
