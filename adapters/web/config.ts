@@ -113,6 +113,12 @@ export interface ShopConfig {
   magicTitleEn: string;
   magicTextEn: string;
   magicImageKey: string;
+  /** Second device on the magic view (brand.magic2_* keys, 2026-12-23). */
+  magic2Title: string;
+  magic2Text: string;
+  magic2TitleEn: string;
+  magic2TextEn: string;
+  magic2ImageKey: string;
   /** Public team list, in display order (brand.team, M2.2). */
   team: TeamMember[];
   /** Series id -> English series name (menu.series_en, M2.2). */
@@ -188,6 +194,11 @@ export const DEFAULT_CONFIG: ShopConfig = {
   magicTitleEn: "",
   magicTextEn: "",
   magicImageKey: "",
+  magic2Title: "",
+  magic2Text: "",
+  magic2TitleEn: "",
+  magic2TextEn: "",
+  magic2ImageKey: "",
   team: [],
   seriesNamesEn: {},
   address: "",
@@ -322,6 +333,11 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     magicTitleEn: pick("brand.magic_title_en") ?? "",
     magicTextEn: pick("brand.magic_text_en") ?? "",
     magicImageKey: pick("brand.magic_image_key") ?? "",
+    magic2Title: pick("brand.magic2_title") ?? "",
+    magic2Text: pick("brand.magic2_text") ?? "",
+    magic2TitleEn: pick("brand.magic2_title_en") ?? "",
+    magic2TextEn: pick("brand.magic2_text_en") ?? "",
+    magic2ImageKey: pick("brand.magic2_image_key") ?? "",
     team: parseTeam(pick("brand.team")),
     seriesNamesEn: parseStringMap(pick("menu.series_en")),
     address: pick("shop.address") ?? "",

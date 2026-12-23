@@ -529,20 +529,48 @@ function menuDisplayHtml(
  *  both config-driven (brand.magic_* settings). Same view-panel + order
  *  CTA shape as the team/menu views; hidden unless ?view=magic. The
  *  heading falls back to the nav label when no magic title is set. */
-function magicHtml(config: ShopConfig, lang: Lang): string {
-  const t = ui(lang);
-  const title = lang === "en" && config.magicTitleEn ? config.magicTitleEn : config.magicTitle;
-  const text = lang === "en" && config.magicTextEn ? config.magicTextEn : config.magicText;
-  const heading = title || t.navMagic;
+function magicCard(
+  title: string,
+  text: string,
+  imageKey: string,
+  fallbackHeading: string,
+): string {
+  const heading = title || fallbackHeading;
   const parts: string[] = [`<section class="card magic"><h2>${esc(heading)}</h2>`];
-  if (config.magicImageKey) {
-    parts.push(
-      `<img src="/assets/${esc(config.magicImageKey)}" alt="${esc(heading)}" loading="lazy">`,
-    );
+  if (imageKey) {
+    parts.push(`<img src="/assets/${esc(imageKey)}" alt="${esc(heading)}" loading="lazy">`);
   }
-  if (text) parts.push(`<p>${esc(text)}</p>`);
+  for (const para of text.split(/\n\s*\n/)) {
+    const trimmed = para.trim();
+    if (trimmed) parts.push(`<p>${esc(trimmed)}</p>`);
+  }
   parts.push("</section>");
   return parts.join("");
+}
+
+function magicHtml(config: ShopConfig, lang: Lang): string {
+  const t = ui(lang);
+  const pick = (en: string, zh: string): string => (lang === "en" && en ? en : zh);
+  const cards = [
+    magicCard(
+      pick(config.magicTitleEn, config.magicTitle),
+      pick(config.magicTextEn, config.magicText),
+      config.magicImageKey,
+      t.navMagic,
+    ),
+  ];
+  // Second device (2026-12-23), shown only when configured.
+  if (config.magic2Title || config.magic2Text || config.magic2ImageKey) {
+    cards.push(
+      magicCard(
+        pick(config.magic2TitleEn, config.magic2Title),
+        pick(config.magic2TextEn, config.magic2Text),
+        config.magic2ImageKey,
+        t.navMagic,
+      ),
+    );
+  }
+  return cards.join("");
 }
 
 /** News list (0008): published announcements in display order (pinned

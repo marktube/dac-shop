@@ -22,7 +22,12 @@
     "magic_text_en": "Flair Go manual espresso maker. No power, no pump — a hand lever pushes hot water through the grounds, and the pressure gauge is the measure of the extraction. One on the desk, and an espresso is always within reach: when the pressure is right, the crema follows. That's the extraction magic of the house.",
     "magic_image_key": "images/292da2177840-flair-go.webp",
     "headline": "我们来自各处，\n于此汇为一点。",
-    "headline_en": "We came from different places,\nand here converged as one point."
+    "headline_en": "We came from different places,\nand here converged as one point.",
+    "magic2_title": "9Barista",
+    "magic2_title_en": "9Barista",
+    "magic2_text": "这台是李茜茜的 9Barista，英国剑桥的炉上意式咖啡机。设计者 William Playford 是喷气发动机热力学工程师——他把做发动机的方法，用在了一杯浓缩上。\n\n它没有泵、没有电子元件，靠专利的双锅炉工作：下锅炉在炉火上烧到 179°C，压力升到 9 bar，弹簧阀打开；高压热水穿过盘管与鳍片两级换热，降到约 93°C，再穿过粉饼。9 bar、93°C，正是专业意式机的萃取条件——摩卡壶只有约 1–2 bar。\n\n照片里这杯就是它在电陶炉上萃的：油脂丰厚，流速稳定。约 18–20 克粉，出液约 40 克，一杯双份浓缩。",
+    "magic2_text_en": "This is Li Xixi's 9Barista, a stovetop espresso machine from Cambridge, England. Its designer, William Playford, is a jet-engine thermodynamics engineer — he applied engine thinking to a single shot of espresso.\n\nIt has no pump and no electronics. A patented twin-boiler system does the work: the lower boiler heats on the hob to 179°C until pressure reaches 9 bar and a spring valve opens; the high-pressure water then passes through coil and fin heat exchangers, cooling to about 93°C before it meets the coffee puck. 9 bar at 93°C is exactly what a professional espresso machine produces — a moka pot manages only 1–2 bar.\n\nThe shot in the photo was pulled on a ceramic hob: thick crema, steady flow. About 18–20 g of coffee in, roughly 40 g of espresso out — a proper double.",
+    "magic2_image_key": "images/d0da427f07e2-9barista.webp"
   },
   "fulfillment": {
     "modes": [
