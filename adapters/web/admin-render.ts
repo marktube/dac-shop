@@ -45,6 +45,8 @@ function areaBase(ctx: AdminPageContext): string {
 const ADMIN_CSS = [
   ".admin-nav{display:flex;gap:14px;flex-wrap:wrap;background:#fff;border-bottom:1px solid #eadfce;padding:10px 16px;font-size:15px}",
   ".admin-nav a{text-decoration:none}",
+  ".admin-nav form{display:inline}",
+  ".admin-nav .logout-btn{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer}",
   ".admin-nav .spacer{flex:1}",
   "table.admin{width:100%;border-collapse:collapse;background:#fff;font-size:14px}",
   "table.admin th,table.admin td{border-bottom:1px solid #eee;padding:8px 6px;text-align:left;vertical-align:top}",
@@ -98,7 +100,12 @@ function navHtml(ctx: AdminPageContext, active: string): string {
   return (
     `<nav class="admin-nav">${links}<span class="spacer"></span>` +
     `<span class="muted">店长管理 · ${ROLE_LABELS[ctx.role]}</span>` +
-    `<a href="${base}/logout">退出</a></nav>`
+    // Logout is a POST form carrying the session CSRF token
+    // (2026-12-24 audit): a bare GET link let any cross-site
+    // top-level navigation revoke the victim's session.
+    `<form method="post" action="${base}/logout">` +
+    `<input type="hidden" name="_csrf" value="${esc(ctx.csrfToken)}">` +
+    `<button class="logout-btn" type="submit">退出</button></form></nav>`
   );
 }
 
@@ -975,13 +982,16 @@ export function renderAdminStatus(ctx: AdminPageContext, data: StatusData): stri
 /** Login page (public). */
 export function renderAdminLogin(
   config: ShopConfig,
-  opts: { configured: boolean; error?: string },
+  opts: { configured: boolean; error?: string; csrfToken?: string },
 ): string {
   const body =
     `<main><section class="card" style="max-width:420px;margin:40px auto">` +
     `<h2>店长登录</h2>` +
     (opts.configured
       ? `<form class="admin" method="post" action="/admin/login">` +
+        // Double-submit token (2026-12-24 audit), matched against
+        // the __Host-form_csrf cookie set with this page.
+        `<input type="hidden" name="_csrf" value="${esc(opts.csrfToken ?? "")}">` +
         `<label>店主口令 <input type="password" name="passphrase" required autocomplete="current-password"></label>` +
         `<div class="btn-row"><button class="btn" type="submit">登录</button></div></form>`
       : `<p class="error">管理员口令尚未配置：请按 docs/M3-NOTES.md 生成口令并设为 Worker Secret 后再登录。</p>`) +
@@ -995,13 +1005,16 @@ export function renderAdminLogin(
  *  manager — only the title, scope copy and form action differ. */
 function renderJoinPage(
   config: ShopConfig,
-  opts: { title: string; action: string; hint: string; error?: string | undefined },
+  opts: { title: string; action: string; hint: string; error?: string | undefined; csrfToken?: string | undefined },
 ): string {
   const body =
     `<main><section class="card" style="max-width:420px;margin:40px auto">` +
     `<h2>${esc(opts.title)}</h2>` +
     `<p class="muted">${esc(opts.hint)}</p>` +
     `<form class="admin" method="post" action="${esc(opts.action)}">` +
+    // Double-submit token (2026-12-24 audit), matched against the
+    // __Host-form_csrf cookie set with this page.
+    `<input type="hidden" name="_csrf" value="${esc(opts.csrfToken ?? "")}">` +
     `<label>加入码 <input type="text" name="code" required maxlength="16" autocomplete="off" style="text-transform:uppercase"></label>` +
     `<div class="btn-row"><button class="btn" type="submit">加入</button></div></form>` +
     (opts.error ? `<p class="error" role="alert">${esc(opts.error)}</p>` : "") +
@@ -1010,21 +1023,29 @@ function renderJoinPage(
 }
 
 /** Staff join page (public): consume a one-time staff code. */
-export function renderStaffJoin(config: ShopConfig, opts: { error?: string }): string {
+export function renderStaffJoin(
+  config: ShopConfig,
+  opts: { error?: string | undefined; csrfToken?: string | undefined },
+): string {
   return renderJoinPage(config, {
     title: "店员加入",
     action: "/staff/join",
     hint: "输入店主在管理页发给你的 16 位加入码，加入后可在本设备上查看订单、推进状态。加入后长期有效，直到店主生成新的加入码为止。",
     error: opts.error,
+    csrfToken: opts.csrfToken,
   });
 }
 
 /** Manager join page (public): consume a one-time manager code. */
-export function renderManagerJoin(config: ShopConfig, opts: { error?: string }): string {
+export function renderManagerJoin(
+  config: ShopConfig,
+  opts: { error?: string | undefined; csrfToken?: string | undefined },
+): string {
   return renderJoinPage(config, {
     title: "产品经理加入",
     action: "/manager/join",
     hint: "输入店主在管理页发给你的 16 位加入码，加入后可在本设备上查看和修改菜单（商品、售罄、下架、图片）、发布公告。加入后长期有效，直到店主生成新的加入码为止。",
     error: opts.error,
+    csrfToken: opts.csrfToken,
   });
 }

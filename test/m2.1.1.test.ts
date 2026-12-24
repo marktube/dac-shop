@@ -41,14 +41,14 @@ test("orders page: staff base path puts every link under /staff", () => {
   const staffCtx = { ...ctx(false), role: "staff" as const, basePath: "/staff" };
   const html = renderAdminOrders(staffCtx, [], 0, filter, 0);
   assert.match(html, /href="\/staff"/);
-  assert.match(html, /href="\/staff\/logout"/);
+  assert.match(html, /<form method="post" action="\/staff\/logout">/);
   assert.match(html, /action="\/staff"/);
   assert.doesNotMatch(html, /href="\/admin/);
   assert.doesNotMatch(html, /href="\/admin"/);
   // Without a basePath the same renderer defaults to the owner area.
   const ownerHtml = renderAdminOrders(ctx(false), [], 0, filter, 0);
   assert.match(ownerHtml, /href="\/admin"/);
-  assert.match(ownerHtml, /href="\/admin\/logout"/);
+  assert.match(ownerHtml, /<form method="post" action="\/admin\/logout">/);
 });
 
 test("orders page: owner gets staff + manager join-code buttons, staff gets neither", () => {

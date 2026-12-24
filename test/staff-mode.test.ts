@@ -70,10 +70,16 @@ function formReq(
   fields: Record<string, string>,
   headers?: Record<string, string>,
 ): Request {
+  // Double-submit pair (2026-12-24 audit): login/join POSTs must
+  // carry the __Host-form_csrf cookie value in the _csrf field.
   return new Request(`https://shop.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-    body: new URLSearchParams(fields),
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+      ...headers,
+    },
+    body: new URLSearchParams({ ...fields, _csrf: "test-form-csrf-token-0123456789abcdef" }),
   });
 }
 
@@ -200,7 +206,7 @@ test("staff-mode: staff can list/detail orders, pay, move status, and cancel", a
   // Staff pages link under /staff only: nav, order rows, pagination.
   assert.match(list.text, /href="\/staff"/);
   assert.match(list.text, new RegExp(`href="/staff/orders/${UUID1}"`));
-  assert.match(list.text, /href="\/staff\/logout"/);
+  assert.match(list.text, /<form method="post" action="\/staff\/logout">/);
   assert.doesNotMatch(list.text, /href="\/admin/);
   assert.doesNotMatch(list.text, /href="\/admin"/);
   // The old owner area redirects staff to /staff instead of serving.
@@ -421,7 +427,10 @@ test("staff-path: full join flow ends at /staff, and logout returns to /staff/jo
   assert.equal(list.status, 200, list.text);
   assert.match(list.text, /001/);
   // Staff logout revokes the session and returns to the join page.
-  const out = await callAdmin(db, new Request("https://shop.test/staff/logout", { headers: { cookie: staffCookie } }));
+  const out = await callAdmin(db, new Request("https://shop.test/staff/logout", {
+    method: "POST",
+    headers: { cookie: staffCookie, "x-csrf-token": deriveCsrfToken(staffToken) },
+  }));
   assert.equal(out.status, 302);
   assert.equal(out.headers.get("location"), "/staff/join");
   assert.equal((await db.getSessionByHash(hashSessionToken(staffToken)))?.revoked, 1);
@@ -438,10 +447,13 @@ test("staff-path: owner keeps /admin with /admin links; strangers go to the righ
   assert.equal(page.status, 200, page.text);
   assert.match(page.text, /href="\/admin"/);
   assert.match(page.text, /href="\/admin\/settings"/);
-  assert.match(page.text, /href="\/admin\/logout"/);
+  assert.match(page.text, /<form method="post" action="\/admin\/logout">/);
   assert.doesNotMatch(page.text, /href="\/staff/);
   // Owner logout still lands on the owner login.
-  const out = await callAdmin(db, new Request("https://shop.test/admin/logout", { headers: { cookie: owner.cookie } }));
+  const out = await callAdmin(db, new Request("https://shop.test/admin/logout", {
+    method: "POST",
+    headers: { cookie: owner.cookie, "x-csrf-token": owner.csrf },
+  }));
   assert.equal(out.status, 302);
   assert.equal(out.headers.get("location"), "/admin/login");
   // Unauthenticated visitors: /staff -> join page, /admin -> owner login.
