@@ -110,10 +110,10 @@ async function loginOwner(db: MemoryShopDb): Promise<{ cookie: string; csrf: str
   const res = await callAdmin(db, formReq("/admin/login", { passphrase: PASSPHRASE }));
   assert.equal(res.status, 302, res.text);
   const cookie = res.headers.get("set-cookie") ?? "";
-  const m = /admin_session=([^;]+)/.exec(cookie);
-  assert.ok(m, `expected an admin_session cookie, got: ${cookie}`);
+  const m = /__Host-admin_session=([^;]+)/.exec(cookie);
+  assert.ok(m, `expected an __Host-admin_session cookie, got: ${cookie}`);
   const token = decodeURIComponent(m[1] as string);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function placeOrder(db: MemoryShopDb, uuid: string): Promise<CallResult> {

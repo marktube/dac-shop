@@ -265,6 +265,18 @@ export async function handleAdminRequest(
   const isManager = authed.session.role === "manager";
   const home = homeFor(authed.session.role);
 
+  // Session recheck after the body is read (2026-12-24 audit): the
+  // session was resolved before the attacker-paced body arrived, so a
+  // revocation landing during that wait must still stop the action.
+  // Re-reads the row (revoked / expires / role) at dispatch time.
+  const recheckSession = async (): Promise<AuthedSession | null> => {
+    const freshNow = opts.now ? opts.now() : Date.now();
+    const session = await db.getSessionByHash(hashSessionToken(authed.rawToken));
+    if (!session || session.revoked !== 0 || session.expires_at <= freshNow) return null;
+    if (session.role !== authed.session.role) return null;
+    return { session, rawToken: authed.rawToken };
+  };
+
   if (method === "GET" && path === "/admin/logout") {
     await db.revokeSession(hashSessionToken(authed.rawToken));
     return redirect("/admin/login", { "set-cookie": clearAdminSessionCookie() });
@@ -428,7 +440,7 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
-      return await handleImageUpload(request, env);
+      return await handleImageUpload(request, env, async () => (await recheckSession()) !== null);
     }
 
     // --- HTML upload (multipart, not JSON) ----------------------------
@@ -444,7 +456,7 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
-      return await handleHtmlUpload(request, env);
+      return await handleHtmlUpload(request, env, async () => (await recheckSession()) !== null);
     }
 
     // --- JSON APIs (CSRF required on POST) --------------------------------
@@ -463,12 +475,16 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken || bodyToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
+      // Recheck after the body wait (2026-12-24 audit): a session
+      // revoked while the body trickled in must not execute.
+      const fresh = await recheckSession();
+      if (!fresh) return errorJson("UNAUTHORIZED", "需要店长登录", 401);
       // Awaited, not just returned: a bare `return handleAdminApi(...)`
       // hands the promise back without the try/catch above ever seeing
       // its rejection, so a server error escapes as a raw Worker 1101
       // (non-JSON) and the admin page can only show "网络异常，请重试".
       // Awaiting here routes it through the JSON 500 below instead.
-      return await handleAdminApi(path, db, env, authed, body, nowMs, config);
+      return await handleAdminApi(path, db, env, fresh, body, nowMs, config);
     }
     if (method === "GET" && path === "/api/admin/orders") {
       // The manager never sees orders — not the list, not the poll feed.
@@ -554,6 +570,12 @@ async function handleLogin(
       429,
     );
   }
+  // Passphrase generation read before the body wait (2026-12-24
+  // audit): the session insert below is conditional on this value,
+  // so a rotation (generation bump + owner-session revoke) landing
+  // while this login was in flight makes the insert fail instead of
+  // minting a session under the old passphrase.
+  const generation = (await db.getSetting("admin.passphrase_generation")) ?? "0";
   let passphrase = "";
   try {
     const form = await request.formData();
@@ -565,15 +587,24 @@ async function handleLogin(
     limiter.recordFailure(key, nowMs);
     return htmlResponse(renderAdminLogin(config, { configured: true, error: "口令不正确" }), 401);
   }
-  limiter.reset(key);
   const token = generateSessionToken();
-  await db.createSession({
-    idHash: hashSessionToken(token),
-    identityId: null,
-    role: "owner",
-    expiresAt: nowMs + SESSION_TTL_MS,
-    createdAt: nowMs,
-  });
+  const created = await db.createOwnerSessionIfGeneration(
+    {
+      idHash: hashSessionToken(token),
+      identityId: null,
+      role: "owner",
+      expiresAt: nowMs + SESSION_TTL_MS,
+      createdAt: nowMs,
+    },
+    generation,
+  );
+  if (!created) {
+    return htmlResponse(
+      renderAdminLogin(config, { configured: true, error: "口令已轮换，请用新口令重新登录" }),
+      401,
+    );
+  }
+  limiter.reset(key);
   return redirect("/admin", {
     "set-cookie": adminSessionCookie(token, SESSION_TTL_MS / 1000),
   });
@@ -1302,7 +1333,11 @@ function isValidDateString(s: string): boolean {
  *  form then includes in its create/update body. Owner + manager +
  *  CSRF are checked by the caller (handleAdminRequest). The stored
  *  page is only ever served via /news/:slug under a sandbox CSP. */
-async function handleHtmlUpload(request: Request, env: AdminEnv): Promise<Response> {
+async function handleHtmlUpload(
+  request: Request,
+  env: AdminEnv,
+  stillAuthed: () => Promise<boolean>,
+): Promise<Response> {
   if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "文件存储未配置", 503);
   let form: FormData;
   try {
@@ -1310,6 +1345,8 @@ async function handleHtmlUpload(request: Request, env: AdminEnv): Promise<Respon
   } catch {
     return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
   }
+  // Session recheck after the upload body arrived (2026-12-24 audit).
+  if (!(await stillAuthed())) return errorJson("UNAUTHORIZED", "需要店长登录", 401);
   const file = form.get("file");
   if (!(file instanceof File)) return errorJson("INVALID_REQUEST", "请选择一个 HTML 文件", 400);
   if (!/\.html$/i.test(file.name)) {
@@ -1329,7 +1366,11 @@ async function handleHtmlUpload(request: Request, env: AdminEnv): Promise<Respon
 /** POST /api/admin/upload-image (M8): one image file -> R2, returns the
  *  image_key the product form then includes in its create/update body.
  *  Owner + CSRF are checked by the caller (handleAdminRequest). */
-async function handleImageUpload(request: Request, env: AdminEnv): Promise<Response> {
+async function handleImageUpload(
+  request: Request,
+  env: AdminEnv,
+  stillAuthed: () => Promise<boolean>,
+): Promise<Response> {
   if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "图片存储未配置", 503);
   let form: FormData;
   try {
@@ -1337,6 +1378,8 @@ async function handleImageUpload(request: Request, env: AdminEnv): Promise<Respo
   } catch {
     return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
   }
+  // Session recheck after the upload body arrived (2026-12-24 audit).
+  if (!(await stillAuthed())) return errorJson("UNAUTHORIZED", "需要店长登录", 401);
   const file = form.get("file");
   if (!(file instanceof File)) return errorJson("INVALID_REQUEST", "请选择一张图片", 400);
   const extension = UPLOADABLE_IMAGE_TYPES[file.type];

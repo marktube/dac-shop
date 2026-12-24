@@ -111,14 +111,81 @@ export async function runRollback(
   return { script: state.workerName, versionId: target.id, number: target.number };
 }
 
+/** Column allow-lists for restore, mirroring the tables runBackup
+ *  dumps (migrations 0001-0008). Restore interpolates column names
+ *  into SQL, so a crafted backup key must never reach a query
+ *  (2026-12-24 audit): validateBackup rejects any key outside these
+ *  lists, and any non-scalar value, before the first query runs. */
+const BACKUP_COLUMNS: Record<"products" | "orders", readonly string[]> = {
+  products: [
+    "product_id", "name", "price_amount", "category", "series", "option_groups",
+    "image_key", "available", "sort_order", "updated_at", "name_en", "badge",
+    "tags", "description", "description_en", "tags_en", "badge_en", "listed", "line_id",
+  ],
+  orders: [
+    "order_uuid", "request_hash", "pickup_no", "order_date", "identity_id", "source",
+    "fulfillment_mode", "customer_name", "contact", "requested_at", "fulfillment_fields",
+    "currency_unit", "minor_unit", "total_amount", "pay_level", "pay_status",
+    "order_status", "note", "created_at", "updated_at", "requested_text",
+  ],
+};
+
+/** Validates a parsed backup file against the fixed backup schema.
+ *  Throws with a Chinese operator message on the first problem;
+ *  returns the typed data when the whole file is clean. */
+export function validateBackup(raw: unknown): BackupData {
+  const bad = (why: string): Error => new Error(`备份文件不合法：${why}（未执行任何恢复）`);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw bad("顶层不是对象");
+  const data = raw as Record<string, unknown>;
+  const topKeys = new Set(["version", "workerName", "backedUpAt", "settings", "products", "orders"]);
+  for (const key of Object.keys(data)) {
+    if (!topKeys.has(key)) throw bad(`未知字段 ${key}`);
+  }
+  if (data.version !== 1) {
+    throw new Error(`备份文件版本不受支持：${String(data.version)}`);
+  }
+  for (const key of ["workerName", "backedUpAt"] as const) {
+    if (data[key] !== undefined && typeof data[key] !== "string") throw bad(`${key} 不是字符串`);
+  }
+  const scalar = (v: unknown): boolean =>
+    v === null || typeof v === "string" || (typeof v === "number" && Number.isFinite(v));
+  if (!Array.isArray(data.settings)) throw bad("settings 不是数组");
+  for (const s of data.settings as unknown[]) {
+    if (typeof s !== "object" || s === null || Array.isArray(s)) throw bad("settings 行不是对象");
+    const row = s as Record<string, unknown>;
+    for (const key of Object.keys(row)) {
+      if (key !== "key" && key !== "value") throw bad(`settings 未知字段 ${key}`);
+    }
+    if (typeof row.key !== "string" || typeof row.value !== "string") {
+      throw bad("settings 的 key/value 必须是字符串");
+    }
+  }
+  for (const table of ["products", "orders"] as const) {
+    if (!Array.isArray(data[table])) throw bad(`${table} 不是数组`);
+    const allowed = new Set(BACKUP_COLUMNS[table]);
+    for (const r of data[table] as unknown[]) {
+      if (typeof r !== "object" || r === null || Array.isArray(r)) throw bad(`${table} 行不是对象`);
+      const row = r as Record<string, unknown>;
+      const cols = Object.keys(row);
+      if (cols.length === 0) throw bad(`${table} 有空行`);
+      for (const col of cols) {
+        if (!allowed.has(col)) throw bad(`${table} 未知列 ${col}`);
+        if (!scalar(row[col])) throw bad(`${table}.${col} 不是标量值`);
+      }
+    }
+  }
+  return data as unknown as BackupData;
+}
+
 /** Restores a backup file's settings + products rows (upsert). Orders
  *  are append-only: they are re-inserted with INSERT OR IGNORE, so a
- *  restore never duplicates or deletes order history. */
+ *  restore never duplicates or deletes order history. The whole file
+ *  is schema-validated before the first query (2026-12-24 audit), so
+ *  a crafted or malformed backup cannot half-restore. */
 export async function runRestoreBackup(opts: CommandOptions, filePath: string): Promise<void> {
   const out = outOf(opts);
   const state = loadState(opts.statePath);
-  const data = JSON.parse(readFileSync(filePath, "utf8")) as BackupData;
-  if (data.version !== 1) throw new Error(`备份文件版本不受支持：${String(data.version)}`);
+  const data = validateBackup(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
   const q = (v: string): string => `'${v.replace(/'/g, "''")}'`;
   for (const s of data.settings) {
     await opts.cf.d1Query(

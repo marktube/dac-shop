@@ -26,7 +26,7 @@
   出来的那一次外不存在于任何地方。未配置任一 Secret 时登录页显示“尚未配置”，
   POST 登录回 503，管理页全部拒绝——默认关闭，不降级。
 - **会话**：登录成功建 `sessions` 行（id 存 token 的 SHA-256 哈希，role owner，
-  12 小时过期，revoked 标志）；Cookie 为 `admin_session=<token>; HttpOnly;
+  12 小时过期，revoked 标志）；Cookie 为 `__Host-admin_session=<token>; HttpOnly;
   Secure; SameSite=Lax; Path=/; Max-Age=43200`。登出即吊销行并清 Cookie。
 - **CSRF**：登录后所有 POST（表单除外——登录/加入本身无已认证状态可保护，
   但有 IP 限频）都要 `x-csrf-token` 头或 `_csrf` 字段，值为
@@ -83,10 +83,13 @@ wrangler secret put WECOM_WEBHOOK_URL       # 粘贴企微群机器人 webhook �
 git push origin HEAD:main
 ```
 
-轮换口令：重跑 `npm run admin:passphrase`，替换两个 Secret，再吊销旧会话：
+轮换口令：重跑 `npm run admin:passphrase`，替换两个 Secret，再跑下面这一条
+SQL——它把口令代数（`admin.passphrase_generation`）加一并吊销店主会话
+（2026-12-24 审计）：登录时会话插入绑定读到的代数，轮换前已验证旧口令、
+还在途中的登录请求会因代数变化插入失败，不会在吊销之后再拿到新会话。
 
 ```bash
-wrangler d1 execute dac-shop --remote --command "UPDATE sessions SET revoked = 1 WHERE role = 'owner'"
+wrangler d1 execute dac-shop --remote --command "INSERT INTO settings (key, value, version) VALUES ('admin.passphrase_generation', '1', 1) ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT); UPDATE sessions SET revoked = 1 WHERE role = 'owner'"
 ```
 
 只吊销全部会话（店主 + 店员）：去掉 `WHERE role = 'owner'`。

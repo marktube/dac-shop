@@ -181,10 +181,10 @@ async function callWeb(
 }
 
 function sessionFrom(res: CallResult): { cookie: string; csrf: string } {
-  const m = /admin_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "");
-  assert.ok(m, "expected an admin_session cookie");
+  const m = /__Host-admin_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "");
+  assert.ok(m, "expected an __Host-admin_session cookie");
   const token = decodeURIComponent(m[1] as string);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function loginOwner(db: MemoryShopDb): Promise<{ cookie: string; csrf: string }> {

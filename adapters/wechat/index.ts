@@ -765,7 +765,13 @@ export async function handleAnswerRetry(
   if (!task) {
     return error(409, "该答案当前不可重试");
   }
-  await db.resetAnswerForRetry(row.token_hash, nowMs);
+  // Atomic claim (2026-12-24 audit): only the request that flips the
+  // answer out of 'failed' under the cap enqueues a generation; a
+  // concurrent duplicate gets the same 409 as a non-failed answer.
+  const claimed = await db.resetAnswerForRetry(row.token_hash, nowMs, config.ai.maxRetriesPerAnswer);
+  if (!claimed) {
+    return error(409, "该答案当前不可重试");
+  }
   await sendAiTaskToQueue(opts.queue, task);
   return new Response(null, {
     status: 303,

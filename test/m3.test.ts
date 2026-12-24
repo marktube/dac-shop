@@ -132,8 +132,8 @@ async function callWeb(
 
 function sessionTokenFrom(res: CallResult): string {
   const cookie = res.headers.get("set-cookie") ?? "";
-  const m = /admin_session=([^;]+)/.exec(cookie);
-  assert.ok(m, `expected an admin_session cookie, got: ${cookie}`);
+  const m = /__Host-admin_session=([^;]+)/.exec(cookie);
+  assert.ok(m, `expected an __Host-admin_session cookie, got: ${cookie}`);
   return decodeURIComponent(m[1] as string);
 }
 
@@ -145,7 +145,7 @@ async function loginOwner(
   const res = await callAdmin(db, formReq("/admin/login", { passphrase: PASSPHRASE }), ENV, nowMs, limiter);
   assert.equal(res.status, 302, res.text);
   const token = sessionTokenFrom(res);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function placeOrder(
@@ -453,7 +453,7 @@ test("m3: staff codes — 16 chars, reusable until superseded, staff is limited 
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/staff");
   const staffToken = sessionTokenFrom(joined);
-  const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
+  const staffCookie = `__Host-admin_session=${encodeURIComponent(staffToken)}`;
   const staffSession = await db.getSessionByHash(hashSessionToken(staffToken));
   assert.equal(staffSession?.role, "staff");
   // The code is reusable (2026-12-18): a second join with the same

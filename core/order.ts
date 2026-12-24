@@ -50,8 +50,19 @@ export function isTerminal(status: OrderStatus): boolean {
 export interface PricedOption {
   /** Option value id, e.g. the selected value inside an option group. */
   option_id: string;
+  /** Owning option group id, when the caller resolved it. Pricing
+   *  scopes the option to this group (2026-12-24 audit). */
+  group_id?: string | undefined;
   /** Price delta in the minor unit (0 if the option is free). */
   price_delta: number;
+}
+
+/** One option group as pricing sees it (2026-12-24 audit): selection
+ *  rules are enforced per group, not on a flattened option map. */
+export interface PricingOptionGroup {
+  id: string;
+  required: boolean;
+  options: readonly { id: string; price_delta: number }[];
 }
 
 export interface CartLine {
@@ -69,8 +80,10 @@ export interface MenuProductForPricing {
   price_amount: number;
   /** 1 = sellable, 0 = sold out / unavailable. */
   available: number;
-  /** option_id -> price delta, from the product's option_groups JSON. */
-  option_deltas: Readonly<Record<string, number>>;
+  /** Option groups from the product's option_groups JSON, with their
+   *  required flags — pricing enforces exactly-one per required
+   *  group and at-most-one per optional group (2026-12-24 audit). */
+  option_groups: readonly PricingOptionGroup[];
 }
 
 export type PricingErrorCode =
@@ -156,15 +169,44 @@ export function priceOrder(
       );
     }
     let unit = product.price_amount;
+    // Option-group selection rules (2026-12-24 audit): each option is
+    // scoped to its group, duplicates are rejected, a group takes at
+    // most one selection, and every required group must have exactly
+    // one — a crafted cart can no longer omit a required paid option
+    // or stack mutually exclusive ones.
+    const seenOptions = new Set<string>();
+    const selectedGroups = new Set<string>();
     for (const opt of line.options ?? []) {
-      const delta = product.option_deltas[opt.option_id];
-      if (delta === undefined) {
+      if (seenOptions.has(opt.option_id)) {
+        throw new PricingError(
+          "OPTION_INVALID",
+          `Duplicate option ${opt.option_id} for product ${line.product_id}`,
+          line.product_id,
+        );
+      }
+      seenOptions.add(opt.option_id);
+      const matches = product.option_groups.filter(
+        (g) =>
+          (opt.group_id === undefined || g.id === opt.group_id) &&
+          g.options.some((o) => o.id === opt.option_id),
+      );
+      if (matches.length !== 1) {
         throw new PricingError(
           "OPTION_INVALID",
           `Unknown option ${opt.option_id} for product ${line.product_id}`,
           line.product_id,
         );
       }
+      const group = matches[0] as PricingOptionGroup;
+      if (selectedGroups.has(group.id)) {
+        throw new PricingError(
+          "OPTION_INVALID",
+          `Multiple options from group ${group.id} for product ${line.product_id}`,
+          line.product_id,
+        );
+      }
+      selectedGroups.add(group.id);
+      const delta = group.options.find((o) => o.id === opt.option_id)?.price_delta as number;
       if (opt.price_delta !== delta) {
         // Client and server disagree on the option price: the cart is stale.
         throw new PricingError(
@@ -174,6 +216,15 @@ export function priceOrder(
         );
       }
       unit += delta;
+    }
+    for (const group of product.option_groups) {
+      if (group.required && !selectedGroups.has(group.id)) {
+        throw new PricingError(
+          "OPTION_INVALID",
+          `Missing required option group ${group.id} for product ${line.product_id}`,
+          line.product_id,
+        );
+      }
     }
     const lineTotal = unit * line.qty;
     if (line.client_total !== undefined && line.client_total !== lineTotal) {

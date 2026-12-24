@@ -12,7 +12,10 @@
 // The Worker stores only the salted hash (SHA-256 of salt + ":" +
 // passphrase); the passphrase itself exists nowhere except the printout
 // below and the owner's password manager. To rotate: re-run, replace both
-// secrets, then revoke all sessions (see docs/M3-NOTES.md).
+// secrets, then run the one SQL command printed below — it bumps the
+// passphrase generation and revokes owner sessions together, so a login
+// verified under the old passphrase cannot land after rotation
+// (2026-12-24 audit; see docs/M3-NOTES.md).
 
 import { createHash, randomBytes } from "node:crypto";
 
@@ -28,5 +31,10 @@ console.log(`  ADMIN_PASSPHRASE=${passphrase}`);
 console.log("Set these two as Cloudflare Worker Secrets (wrangler secret put ...):");
 console.log(`  ADMIN_PASSPHRASE_SALT=${salt}`);
 console.log(`  ADMIN_PASSPHRASE_HASH=${hash}`);
-console.log("Then revoke any old sessions: wrangler d1 execute dac-shop --remote");
-console.log('  --command "UPDATE sessions SET revoked = 1 WHERE role = \'owner\'"');
+console.log("Then bump the passphrase generation + revoke owner sessions (one command):");
+console.log("  wrangler d1 execute dac-shop --remote --command \\");
+console.log(
+  '    "INSERT INTO settings (key, value, version) VALUES (\'admin.passphrase_generation\', \'1\', 1) ' +
+    "ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT); " +
+    "UPDATE sessions SET revoked = 1 WHERE role = 'owner'\"",
+);

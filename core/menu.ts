@@ -76,6 +76,17 @@ export function validateProduct(product: MenuProduct): void {
   if (!product.name || typeof product.name !== "string") {
     throw new MenuError("INVALID_PRODUCT", `Product ${product.product_id} has no name`);
   }
+  // Name length cap (2026-12-24 audit): the name is interpolated into
+  // every AI system prompt, so an unbounded manager-written name
+  // inflates per-answer cost. 100 chars is far above any real name.
+  if (product.name.length > 100) {
+    throw new MenuError("INVALID_PRODUCT", `Product ${product.product_id} name exceeds 100 chars`);
+  }
+  if (product.name_en !== undefined && product.name_en !== null) {
+    if (typeof product.name_en !== "string" || product.name_en.length > 100) {
+      throw new MenuError("INVALID_PRODUCT", `Product ${product.product_id} name_en exceeds 100 chars`);
+    }
+  }
   if (!Number.isInteger(product.price_amount) || product.price_amount < 0) {
     throw new MenuError(
       "INVALID_PRICE",
@@ -97,6 +108,10 @@ export function validateProduct(product: MenuProduct): void {
     }
   }
   const groupIds = new Set<string>();
+  // Option ids are unique across the whole product, not just within a
+  // group (2026-12-24 audit): a cross-group collision would let one
+  // group's delta price another group's option.
+  const allOptionIds = new Set<string>();
   for (const group of product.option_groups ?? []) {
     if (groupIds.has(group.id)) {
       throw new MenuError(
@@ -119,7 +134,14 @@ export function validateProduct(product: MenuProduct): void {
           `Option group ${group.id} repeats option ${option.id}`,
         );
       }
+      if (allOptionIds.has(option.id)) {
+        throw new MenuError(
+          "DUPLICATE_OPTION",
+          `Product ${product.product_id} repeats option ${option.id} across groups`,
+        );
+      }
       optionIds.add(option.id);
+      allOptionIds.add(option.id);
       if (!Number.isInteger(option.price_delta) || option.price_delta < 0) {
         throw new MenuError(
           "INVALID_OPTION_DELTA",

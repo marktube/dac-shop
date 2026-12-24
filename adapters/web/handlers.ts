@@ -18,7 +18,7 @@ import {
   type MenuProductForPricing,
   type PricedOption,
 } from "../../core/order.ts";
-import { optionDeltas, type MenuOptionGroup } from "../../core/menu.ts";
+import type { MenuOptionGroup } from "../../core/menu.ts";
 import { formatPickupNo, generateLookupToken, hashToken, nextPickupNo } from "../../core/identity.ts";
 import {
   validateCreateOrderRequest,
@@ -121,12 +121,13 @@ function buildMenuIndex(rows: readonly ProductRow[]): MenuIndex {
       product_id: p.product_id,
       price_amount: p.price_amount,
       available: p.available,
-      option_deltas: optionDeltas({
-        product_id: p.product_id,
-        name: p.name,
-        price_amount: p.price_amount,
-        option_groups: groups,
-      }),
+      // Groups keep their required flags for pricing enforcement
+      // (2026-12-24 audit) instead of a flattened delta map.
+      option_groups: groups.map((g) => ({
+        id: g.id,
+        required: g.required,
+        options: g.options.map((o) => ({ id: o.id, price_delta: o.price_delta })),
+      })),
     };
     const lookup: Record<string, { group_id: string; label: string; price_delta: number }> = {};
     for (const g of groups) {
@@ -167,7 +168,11 @@ function resolveLineOptions(
     // server price. An unknown option id resolves to -1 so priceOrder
     // rejects it as OPTION_INVALID (its delta lookup finds nothing).
     const claimed = typeof opt === "object" ? opt.price_delta : undefined;
-    out.push({ option_id: optionId, price_delta: claimed ?? found?.price_delta ?? -1 });
+    out.push({
+      option_id: optionId,
+      group_id: found?.group_id,
+      price_delta: claimed ?? found?.price_delta ?? -1,
+    });
   }
   return out;
 }

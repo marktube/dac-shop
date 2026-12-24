@@ -25,6 +25,16 @@ function loadCreds() {
   };
 }
 const CREDS = loadCreds();
+// Fail closed at startup (2026-12-24 audit): with an empty/short token
+// the plaintext-mode signature is publicly computable and anyone can
+// forge callbacks; without an appId the receiveid check is skipped.
+// Refuse to run rather than serve an unauthenticated webhook.
+if (typeof TOKEN !== 'string' || TOKEN.length < 16) {
+  throw new Error('config.json token 缺失或太短（至少 16 字符），拒绝启动');
+}
+if (!CREDS.appId) {
+  throw new Error('WX_OFFICIAL_ACC_APPID 未配置，拒绝启动');
+}
 let _key = null;
 function aesKey() {
   if (!_key) {

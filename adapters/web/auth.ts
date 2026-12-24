@@ -24,7 +24,11 @@ export const JOIN_TTL_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 export const LOGIN_MAX_ATTEMPTS = 5;
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
-export const ADMIN_COOKIE_NAME = "admin_session";
+/** __Host- prefix (2026-12-24 audit): the browser only accepts this
+ *  cookie from the exact host over HTTPS with Path=/ and no Domain,
+ *  so a sibling subdomain cannot plant/toss a session cookie for the
+ *  shop. Renaming logs existing sessions out once. */
+export const ADMIN_COOKIE_NAME = "__Host-admin_session";
 
 /** Generates a fresh 128-bit session token (base64url, 22 chars). */
 export function generateSessionToken(): string {
@@ -69,16 +73,31 @@ export function verifyCsrfToken(sessionToken: string, candidate: string): boolea
   return safeEqualHex(deriveCsrfToken(sessionToken), candidate);
 }
 
-/** Parses a Cookie header into a name -> value map. */
+/** Parses a Cookie header into a name -> value map. Fail-closed
+ *  (2026-12-24 audit): a malformed percent-encoding is treated as an
+ *  absent cookie instead of throwing, and a name that appears more
+ *  than once (cookie tossing) is dropped entirely rather than
+ *  letting ordering pick the winner. */
 export function parseCookies(header: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!header) return out;
+  const seen = new Set<string>();
   for (const part of header.split(";")) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const name = part.slice(0, idx).trim();
+    if (!name) continue;
+    if (seen.has(name)) {
+      delete out[name];
+      continue;
+    }
+    seen.add(name);
     const value = part.slice(idx + 1).trim();
-    if (name) out[name] = decodeURIComponent(value);
+    try {
+      out[name] = decodeURIComponent(value);
+    } catch {
+      // Malformed percent-encoding: absent, not an exception.
+    }
   }
   return out;
 }

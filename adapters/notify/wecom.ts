@@ -12,6 +12,33 @@ import type { OrderRow, ShopDb} from "../web/db.ts";
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
+/** WeCom group-robot text limit is 2048 UTF-8 bytes; stay under it
+ *  (2026-12-24 audit: an oversized alert was rejected forever and
+ *  head-of-line blocked the oldest-first outbox). */
+export const MAX_WECOM_TEXT_BYTES = 2040;
+
+/** Delivery attempts before an outbox row is marked failed so later
+ *  rows can progress (2026-12-24 audit). */
+export const MAX_OUTBOX_ATTEMPTS = 10;
+
+/** Truncates text to at most `maxBytes` UTF-8 bytes on a character
+ *  boundary, appending an ellipsis when anything was cut. */
+export function truncateUtf8Bytes(text: string, maxBytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= maxBytes) return text;
+  const ellipsis = "…";
+  const budget = maxBytes - encoder.encode(ellipsis).length;
+  let out = "";
+  let bytes = 0;
+  for (const ch of text) {
+    const n = encoder.encode(ch).length;
+    if (bytes + n > budget) break;
+    out += ch;
+    bytes += n;
+  }
+  return out + ellipsis;
+}
+
 export interface WecomResult {
 ok: boolean;
 errcode?: number;
@@ -29,7 +56,7 @@ try {
 res = await fetchFn(webhookUrl, {
 method: "POST",
 headers: { "content-type": "application/json"},
-body: JSON.stringify({ msgtype: "text", text: { content: text}}),
+body: JSON.stringify({ msgtype: "text", text: { content: truncateUtf8Bytes(text, MAX_WECOM_TEXT_BYTES)}}),
 });
 } catch (e) {
 return { ok: false, error: e instanceof Error? e.message: String(e)};
@@ -91,7 +118,9 @@ skipped: string | null;
 
 /** Sends pending outbox rows (limit at a time). Rows for orders that no
 * longer exist are marked failed (nothing to retry for). A failed send
-* stays pending with attempts + 1 so the next sweep retries it. */
+* stays pending with attempts + 1 so the next sweep retries it, until
+* MAX_OUTBOX_ATTEMPTS, when the row is marked failed so a poison row
+* cannot head-of-line block later alerts (2026-12-24 audit). */
 export async function deliverPendingAlerts(
 db: ShopDb,
 opts: { webhookUrl?: string | undefined; fetchFn?: FetchFn | undefined; limit?: number | undefined},
@@ -115,7 +144,8 @@ if (result.ok) {
 await db.markOutbox(row.id, "sent", row.attempts + 1);
 sent += 1;
 } else {
-await db.markOutbox(row.id, "pending", row.attempts + 1);
+const attempts = row.attempts + 1;
+await db.markOutbox(row.id, attempts >= MAX_OUTBOX_ATTEMPTS? "failed": "pending", attempts);
 failed += 1;
 }
 }

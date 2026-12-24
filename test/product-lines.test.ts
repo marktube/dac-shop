@@ -118,10 +118,10 @@ async function callWeb(db: MemoryShopDb, request: Request): Promise<CallResult> 
 }
 
 function sessionFrom(res: CallResult): { cookie: string; csrf: string } {
-  const m = /admin_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "");
-  assert.ok(m, "expected an admin_session cookie");
+  const m = /__Host-admin_session=([^;]+)/.exec(res.headers.get("set-cookie") ?? "");
+  assert.ok(m, "expected an __Host-admin_session cookie");
   const token = decodeURIComponent(m[1] as string);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function loginOwner(db: MemoryShopDb): Promise<{ cookie: string; csrf: string }> {
@@ -449,7 +449,7 @@ test("product-lines: deleting a line ungroups its products; they stay listed and
     db,
     req("POST", "/api/orders", {
       order_uuid: "123e4567-e89b-42d3-a456-426614174099",
-      lines: [{ product_id: "banana-latte", qty: 1, options: [] }],
+      lines: [{ product_id: "banana-latte", qty: 1, options: ["hot", "standard-sugar"] }],
       fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "测试",

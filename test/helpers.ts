@@ -39,14 +39,21 @@ export class SqliteD1 implements D1Like {
     return api;
   }
 
-  async batch<T>(statements: D1PreparedStatement[]): Promise<{ results: T[] }[]> {
+  async batch<T>(
+    statements: D1PreparedStatement[],
+  ): Promise<{ results: T[]; meta?: { changes?: number; last_row_id?: number | string } }[]> {
     // D1 runs a batch atomically; emulate with an explicit transaction.
-    const out: { results: T[] }[] = [];
+    // Real D1 returns per-statement meta (changes) — pass it through so
+    // conditional-claim code paths see the same signal (2026-12-24).
+    const out: { results: T[]; meta?: { changes?: number; last_row_id?: number | string } }[] = [];
     this.db.exec("BEGIN");
     try {
       for (const s of statements) {
         const r = await s.run();
-        out.push({ results: (r.meta?.last_row_id !== undefined ? [{ id: r.meta.last_row_id }] : []) as T[] });
+        out.push({
+          results: (r.meta?.last_row_id !== undefined ? [{ id: r.meta.last_row_id }] : []) as T[],
+          ...(r.meta !== undefined ? { meta: r.meta } : {}),
+        });
       }
       this.db.exec("COMMIT");
     } catch (e) {

@@ -40,9 +40,17 @@ test("state machine: cancel is allowed from created / preparing / ready only", (
 });
 
 const menu: Record<string, MenuProductForPricing> = {
-  americano: { product_id: "americano", price_amount: 1300, available: 1, option_deltas: { hot: 0, large: 200 } },
-  latte: { product_id: "latte", price_amount: 1600, available: 1, option_deltas: {} },
-  soldout: { product_id: "soldout", price_amount: 1800, available: 0, option_deltas: {} },
+  americano: {
+    product_id: "americano",
+    price_amount: 1300,
+    available: 1,
+    option_groups: [
+      { id: "temperature", required: false, options: [{ id: "hot", price_delta: 0 }] },
+      { id: "size", required: false, options: [{ id: "large", price_delta: 200 }] },
+    ],
+  },
+  latte: { product_id: "latte", price_amount: 1600, available: 1, option_groups: [] },
+  soldout: { product_id: "soldout", price_amount: 1800, available: 0, option_groups: [] },
 };
 
 test("pricing: base price + option delta, times quantity", () => {

@@ -454,6 +454,11 @@ export class Wizard {
       ["fulfillment.modes", JSON.stringify(this.state.shop.fulfillmentModes)],
       ["shop.timezone", this.state.shop.timezone],
       ["shop.locale", "zh-CN"],
+      // Finite peak limits from day one (2026-12-24 audit): a fresh
+      // shop must not accept unbounded fake orders. The owner can
+      // raise or clear them in admin settings.
+      ["limits.max_open_orders", "20"],
+      ["limits.max_orders_per_min", "10"],
     ];
     for (const [key, value] of overrides) {
       await this.cf.d1Query(this.state.databaseId, settingsUpsert(key, value));

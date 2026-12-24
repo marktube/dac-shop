@@ -333,6 +333,13 @@ export interface ShopDb {
   upsertProduct(product: ProductInput, nowMs: number): Promise<ProductRow>;
   /** Session rows: id holds the SHA-256 hash of the raw token (§12). */
   createSession(session: SessionInput): Promise<void>;
+  /** Inserts an owner session only if the passphrase generation in
+   *  settings (`admin.passphrase_generation`, default "0") still
+   *  equals `generation` at insertion time (2026-12-24 audit): a
+   *  login verified against the old secret cannot land after the
+   *  rotation SQL bumps the generation and revokes owner sessions.
+   *  Returns true when the session was created. */
+  createOwnerSessionIfGeneration(session: SessionInput, generation: string): Promise<boolean>;
   getSessionByHash(idHash: string): Promise<SessionRow | null>;
   revokeSession(idHash: string): Promise<void>;
   revokeAllSessions(role?: string): Promise<void>;
@@ -425,8 +432,13 @@ export interface ShopDb {
   /** Retries a failed answer (the /a/:token retry button): bumps the
    *  answer's retry counter, resets the answer to pending with a fresh
    *  clock (so the sweep does not fail it at once) and resets its task
-   *  to pending — all atomically. Returns the new retry count. */
-  resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number>;
+   *  to pending — all atomically. The claim is conditional
+   *  (2026-12-24 audit): it lands only while the answer is still
+   *  failed, unexpired, and under `maxRetries`, so concurrent retry
+   *  requests cannot each pass a stale check and enqueue a
+   *  generation. Returns true when this call claimed the retry;
+   *  the caller enqueues only then. */
+  resetAnswerForRetry(token_hash: string, nowMs: number, maxRetries: number): Promise<boolean>;
 }
 
 /** One row of wx_messages (DESIGN.md §6.2). reply_body holds the
@@ -1272,6 +1284,27 @@ export class D1ShopDb implements ShopDb {
       .run();
   }
 
+  async createOwnerSessionIfGeneration(session: SessionInput, generation: string): Promise<boolean> {
+    // Conditional insert (2026-12-24 audit): the row lands only while
+    // the stored generation still equals the one the login read.
+    const res = await this.db
+      .prepare(
+        "INSERT INTO sessions (id, identity_id, role, expires_at, revoked, created_at) " +
+          "SELECT ?, ?, ?, ?, 0, ? WHERE COALESCE(" +
+          "(SELECT value FROM settings WHERE key = 'admin.passphrase_generation'), '0') = ?",
+      )
+      .bind(
+        session.idHash,
+        session.identityId,
+        session.role,
+        session.expiresAt,
+        session.createdAt,
+        generation,
+      )
+      .run();
+    return (res.meta?.changes ?? 0) > 0;
+  }
+
   async getSessionByHash(idHash: string): Promise<SessionRow | null> {
     const row = await this.db
       .prepare(
@@ -1659,29 +1692,31 @@ export class D1ShopDb implements ShopDb {
     };
   }
 
-  async resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number> {
-    // One batch: bump the counter, reopen the answer with a fresh clock
-    // (so the sweep's staleness test does not fail it at once), and
-    // reopen its task with a clean attempt count.
-    await this.db.batch([
+  async resetAnswerForRetry(token_hash: string, nowMs: number, maxRetries: number): Promise<boolean> {
+    // One batch: the conditional claim (2026-12-24 audit) bumps the
+    // counter and reopens the answer with a fresh clock (so the
+    // sweep's staleness test does not fail it at once) only while it
+    // is failed, unexpired, and under the retry cap. The task reopen
+    // is guarded the same way — it fires only for the claim that just
+    // landed (answer pending with this call's clock, task still
+    // failed) — so a losing concurrent retry changes nothing.
+    const results = await this.db.batch([
       this.db
         .prepare(
           "UPDATE answers SET status = 'pending', body = NULL, created_at = ?, " +
-            "retry_count = retry_count + 1 WHERE token_hash = ?",
+            "retry_count = retry_count + 1 WHERE token_hash = ? " +
+            "AND status = 'failed' AND retry_count < ? AND expires_at > ?",
         )
-        .bind(nowMs, token_hash),
+        .bind(nowMs, token_hash, maxRetries, nowMs),
       this.db
         .prepare(
           "UPDATE ai_tasks SET status = 'pending', attempts = 0, finished_at = NULL, " +
-            "created_at = ? WHERE answer_id = ?",
+            "created_at = ? WHERE answer_id = ? AND status = 'failed' AND EXISTS (" +
+            "SELECT 1 FROM answers WHERE token_hash = ? AND status = 'pending' AND created_at = ?)",
         )
-        .bind(nowMs, token_hash),
+        .bind(nowMs, token_hash, token_hash, nowMs),
     ]);
-    const row = await this.db
-      .prepare("SELECT retry_count FROM answers WHERE token_hash = ?")
-      .bind(token_hash)
-      .first<{ retry_count: number }>();
-    return row?.retry_count ?? 0;
+    return (results[0]?.meta?.changes ?? 0) > 0;
   }
 
   async getLatestReportRun(): Promise<{
@@ -2152,6 +2187,14 @@ export class MemoryShopDb implements ShopDb {
     });
   }
 
+  async createOwnerSessionIfGeneration(session: SessionInput, generation: string): Promise<boolean> {
+    // No await between the check and the insert: atomic in-process,
+    // mirroring the D1 conditional insert (2026-12-24 audit).
+    if ((this.settings.get("admin.passphrase_generation") ?? "0") !== generation) return false;
+    await this.createSession(session);
+    return true;
+  }
+
   async getSessionByHash(idHash: string): Promise<SessionRow | null> {
     const row = this.sessions.get(idHash);
     return row ? { ...row } : null;
@@ -2401,22 +2444,31 @@ export class MemoryShopDb implements ShopDb {
     return { answers, tasks };
   }
 
-  async resetAnswerForRetry(token_hash: string, nowMs: number): Promise<number> {
+  async resetAnswerForRetry(token_hash: string, nowMs: number, maxRetries: number): Promise<boolean> {
+    // No await between the check and the mutation: atomic in-process,
+    // mirroring the D1 conditional claim (2026-12-24 audit).
     const answer = this.answers.get(token_hash);
-    if (!answer) return 0;
+    if (
+      !answer ||
+      answer.status !== "failed" ||
+      answer.retry_count >= maxRetries ||
+      answer.expires_at <= nowMs
+    ) {
+      return false;
+    }
     answer.retry_count += 1;
     answer.status = "pending";
     answer.body = null;
     answer.created_at = nowMs;
     for (const task of this.aiTasks.values()) {
-      if (task.answer_id === token_hash) {
+      if (task.answer_id === token_hash && task.status === "failed") {
         task.status = "pending";
         task.attempts = 0;
         task.finished_at = null;
         task.created_at = nowMs;
       }
     }
-    return answer.retry_count;
+    return true;
   }
 
   async getLatestReportRun(): Promise<{

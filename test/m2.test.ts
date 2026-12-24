@@ -190,7 +190,7 @@ test("m2: idempotency — same UUID + same body replays, different body 409s", a
     db,
     req("POST", "/api/orders", {
       ...ORDER_BODY,
-      lines: [{ product_id: "banana-latte", qty: 1 }],
+      lines: [{ product_id: "banana-latte", qty: 1, options: ["hot", "standard-sugar"] }],
     }),
   );
   assert.equal(conflict.status, 409);
@@ -227,7 +227,7 @@ test("m2: pricing rejects unknown / sold-out / stale / invalid carts", async () 
           {
             product_id: "geisha-dirty",
             qty: 1,
-            options: [{ option_id: "standard-ice", price_delta: 500 }],
+            options: [{ option_id: "standard-ice", price_delta: 500 }, "no-sugar"],
           },
         ],
       },
@@ -236,7 +236,7 @@ test("m2: pricing rejects unknown / sold-out / stale / invalid carts", async () 
     {
       body: {
         ...ORDER_BODY,
-        lines: [{ product_id: "geisha-dirty", qty: 1, client_total: 9999 }],
+        lines: [{ product_id: "geisha-dirty", qty: 1, options: ["standard-ice", "no-sugar"], client_total: 9999 }],
       },
       code: "STALE_CART",
     },
@@ -323,7 +323,8 @@ test("m2: customer cancel endpoint is gone (410) — cancel is owner/staff only"
 
 test("m2: peak limits block when set, pass when unset", async () => {
   const db = seedDb();
-  // Unset limits (the seed brand has none): any number of orders passes.
+  // Seed default limits (20 open / 10 per min, 2026-12-24 audit):
+  // ordinary order volume passes.
   await call(db, req("POST", "/api/orders", ORDER_BODY));
   const second = await call(
     db,

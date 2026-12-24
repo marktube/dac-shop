@@ -115,7 +115,7 @@ test("seed: DAC menu flattens to 9 validated products with per-drink constraints
   assert.equal(at("orange-c-americano").sort_order, 401);
 });
 
-test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
+test("seed: brand maps to settings (nulls skipped, finite default limits)", () => {
   const brand = JSON.parse(readFileSync(`${ROOT}examples/dac/brand.json`, "utf8"));
   const settings = settingsFromSeedBrand(brand);
   assert.equal(settings["brand.name"], "第一深情咖啡厅");
@@ -190,8 +190,10 @@ test("seed: brand maps to settings (nulls skipped, limits unset)", () => {
   assert.deepEqual(qc?.roles_en, ["Product Manager & HR", "Marketing Manager", "Developer"]);
   // M2.4: the 初号机 alias is gone from the seed team entirely.
   assert.ok(!team.some((m) => "note" in m), "no alias note in the seed team");
-  // Nulls are skipped: no limits keys (Q8 undecided).
-  assert.ok(!("limits.max_open_orders" in settings));
+  // Finite default peak limits ship in the seed (2026-12-24 audit);
+  // the owner can raise or clear them in admin settings.
+  assert.equal(settings["limits.max_open_orders"], "20");
+  assert.equal(settings["limits.max_orders_per_min"], "10");
 });
 
 test("seed: generated seed.sql applies and matches a fresh regeneration", () => {
@@ -206,7 +208,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 39); // 34 (2026-12-16) + 5 magic2 keys (2026-12-23).
+  assert.equal(settingCount.n, 41); // 39 (2026-12-23) + 2 default limits keys (2026-12-24 audit).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };

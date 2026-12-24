@@ -103,8 +103,8 @@ async function callAdmin(
 
 function sessionTokenFrom(res: CallResult): string {
   const cookie = res.headers.get("set-cookie") ?? "";
-  const m = /admin_session=([^;]+)/.exec(cookie);
-  assert.ok(m, `expected an admin_session cookie, got: ${cookie}`);
+  const m = /__Host-admin_session=([^;]+)/.exec(cookie);
+  assert.ok(m, `expected an __Host-admin_session cookie, got: ${cookie}`);
   return decodeURIComponent(m[1] as string);
 }
 
@@ -116,7 +116,7 @@ async function loginOwner(
   const res = await callAdmin(db, formReq("/admin/login", { passphrase: PASSPHRASE }), ENV, nowMs, limiter);
   assert.equal(res.status, 302, res.text);
   const token = sessionTokenFrom(res);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function loginManager(
@@ -136,7 +136,7 @@ async function loginManager(
   const managerSession = await db.getSessionByHash(hashSessionToken(managerToken));
   assert.equal(managerSession?.role, "manager");
   return {
-    cookie: `admin_session=${encodeURIComponent(managerToken)}`,
+    cookie: `__Host-admin_session=${encodeURIComponent(managerToken)}`,
     csrf: deriveCsrfToken(managerToken),
   };
 }
@@ -154,7 +154,7 @@ async function loginStaff(
   assert.equal(joined.status, 302, joined.text);
   const staffToken = sessionTokenFrom(joined);
   return {
-    cookie: `admin_session=${encodeURIComponent(staffToken)}`,
+    cookie: `__Host-admin_session=${encodeURIComponent(staffToken)}`,
     csrf: deriveCsrfToken(staffToken),
   };
 }
@@ -210,7 +210,7 @@ test("manager-mode: full join flow ends at /manager, and logout returns to /mana
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/manager");
   const managerToken = sessionTokenFrom(joined);
-  const managerCookie = `admin_session=${encodeURIComponent(managerToken)}`;
+  const managerCookie = `__Host-admin_session=${encodeURIComponent(managerToken)}`;
   assert.equal((await db.getSessionByHash(hashSessionToken(managerToken)))?.role, "manager");
   const reuse = await callAdmin(db, formReq("/manager/join", { code }));
   assert.equal(reuse.status, 302, reuse.text);
@@ -398,7 +398,7 @@ test("join codes: issuing a new code supersedes the old code and revokes joined 
   const joined = await callAdmin(db, formReq("/staff/join", { code: code1 }));
   assert.equal(joined.status, 302, joined.text);
   const staffToken = sessionTokenFrom(joined);
-  const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
+  const staffCookie = `__Host-admin_session=${encodeURIComponent(staffToken)}`;
   assert.equal((await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }))).status, 200);
   // Owner issues a fresh staff code: old code dies, joined session revoked.
   const second = await callAdmin(db, req("POST", "/api/admin/staff-codes", {}, ownerHeaders));

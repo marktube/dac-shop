@@ -37,12 +37,11 @@
   "gaps": [
     "海报文案：DESIGN.md §11.1 提到四张品牌海报，但 2026-11-30 实测未抄录海报文案、未下载图片，待补进本文件（不要编造）。",
     "主题配色：DESIGN.md §2.2 只写了“DAC 配色”，未给具体色值，theme_primary / theme_accent 暂为空，待店主定。",
-    "限单阈值：limits.max_open_orders / limits.max_orders_per_min 默认值待店主按高峰实测定（DESIGN.md §14.2 Q8），暂为空。",
     "饮品描述与风味标签暂无英文版：products 表无 description_en 列，英文页仍显示中文描述与标签（仅名称、选项、界面文案为英文）；完整描述翻译需一次迁移或 settings 键。"
   ],
   "limits": {
-    "max_open_orders": null,
-    "max_orders_per_min": null
+    "max_open_orders": 20,
+    "max_orders_per_min": 10
   },
   "price": {
     "minor_unit": 100,

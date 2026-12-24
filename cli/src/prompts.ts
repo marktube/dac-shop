@@ -49,6 +49,19 @@ export class ReadlinePrompter implements Prompter {
     return new Promise((resolve) => {
       const stdin = process.stdin;
       const stdout = process.stdout;
+      // Pause + mute the readline interface for the raw read
+      // (2026-12-24 audit): left live, it echoes every keypress to
+      // stdout and the "hidden" secret lands on screen/scrollback.
+      const rlInternal = this.rl as unknown as {
+        _writeToOutput?: (s: string) => void;
+      };
+      const originalWrite = rlInternal._writeToOutput;
+      this.rl.pause();
+      if (originalWrite) rlInternal._writeToOutput = () => {};
+      const restore = (): void => {
+        if (originalWrite) rlInternal._writeToOutput = originalWrite;
+        this.rl.resume();
+      };
       stdout.write(`${question}: `);
       let value = "";
       const onData = (chunk: Buffer): void => {
@@ -56,15 +69,16 @@ export class ReadlinePrompter implements Prompter {
           if (byte === 0x0d || byte === 0x0a) {
             // Enter: stop, restore the terminal, resolve.
             stdin.setRawMode(false);
-            stdin.pause();
             stdin.removeListener("data", onData);
             stdout.write("\n");
+            restore();
             resolve(value);
             return;
           }
           if (byte === 0x03) {
             // Ctrl-C.
             stdin.setRawMode(false);
+            restore();
             process.exit(130);
           }
           if (byte === 0x7f) {

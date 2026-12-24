@@ -124,8 +124,8 @@ async function callWeb(
 
 function sessionTokenFrom(res: CallResult): string {
   const cookie = res.headers.get("set-cookie") ?? "";
-  const m = /admin_session=([^;]+)/.exec(cookie);
-  assert.ok(m, `expected an admin_session cookie, got: ${cookie}`);
+  const m = /__Host-admin_session=([^;]+)/.exec(cookie);
+  assert.ok(m, `expected an __Host-admin_session cookie, got: ${cookie}`);
   return decodeURIComponent(m[1] as string);
 }
 
@@ -137,7 +137,7 @@ async function loginOwner(
   const res = await callAdmin(db, formReq("/admin/login", { passphrase: PASSPHRASE }), ENV, nowMs, limiter);
   assert.equal(res.status, 302, res.text);
   const token = sessionTokenFrom(res);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function loginStaff(
@@ -155,7 +155,7 @@ async function loginStaff(
   const staffSession = await db.getSessionByHash(hashSessionToken(staffToken));
   assert.equal(staffSession?.role, "staff");
   return {
-    cookie: `admin_session=${encodeURIComponent(staffToken)}`,
+    cookie: `__Host-admin_session=${encodeURIComponent(staffToken)}`,
     csrf: deriveCsrfToken(staffToken),
   };
 }
@@ -415,7 +415,7 @@ test("staff-path: full join flow ends at /staff, and logout returns to /staff/jo
   assert.equal(joined.status, 302, joined.text);
   assert.equal(joined.headers.get("location"), "/staff");
   const staffToken = sessionTokenFrom(joined);
-  const staffCookie = `admin_session=${encodeURIComponent(staffToken)}`;
+  const staffCookie = `__Host-admin_session=${encodeURIComponent(staffToken)}`;
   assert.equal((await db.getSessionByHash(hashSessionToken(staffToken)))?.role, "staff");
   const list = await callAdmin(db, new Request("https://shop.test/staff", { headers: { cookie: staffCookie } }));
   assert.equal(list.status, 200, list.text);

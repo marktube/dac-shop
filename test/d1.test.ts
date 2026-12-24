@@ -201,7 +201,7 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
     db,
     req("POST", "/api/orders", {
       order_uuid: "123e4567-e89b-12d3-a456-426614174000",
-      lines: [{ product_id: "banana-latte", qty: 1 }],
+      lines: [{ product_id: "banana-latte", qty: 1, options: ["hot", "standard-sugar"] }],
       fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "阿超",
@@ -215,7 +215,7 @@ test("d1: pickup-number race is caught by the UNIQUE guard", async () => {
     db,
     req("POST", "/api/orders", {
       order_uuid: "123e4567-e89b-12d3-a456-426614174000",
-      lines: [{ product_id: "orange-c-americano", qty: 1 }],
+      lines: [{ product_id: "orange-c-americano", qty: 1, options: ["standard-ice", "less-sugar"] }],
       fulfillment_mode: "pickup",
       source: "direct",
       customer_name: "阿超",

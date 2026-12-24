@@ -18,9 +18,16 @@ export function renderSystemPrompt(template: string, brandName: string, menuText
     .replaceAll("{{menu}}", menuText);
 }
 
+/** Hard cap on menu text rendered into the system prompt
+ *  (2026-12-24 audit): product names/descriptions are manager-written,
+ *  and the menu rides along on every generation — an inflated menu
+ *  multiplies per-answer input cost. Normal menus are far below. */
+export const MAX_MENU_TEXT_CHARS = 8000;
+
 /** One line per available product: name, price, and description when
  *  the product has one. Unavailable products are omitted — the model
- *  must not offer something the shop cannot sell. */
+ *  must not offer something the shop cannot sell. The joined text is
+ *  truncated at MAX_MENU_TEXT_CHARS with an ellipsis marker. */
 export function buildMenuText(
   products: ProductRow[],
   currencyUnit: string,
@@ -33,7 +40,11 @@ export function buildMenuText(
     const desc = p.description ? ` — ${p.description}` : "";
     lines.push(`- ${p.name}：${price}${desc}`);
   }
-  return lines.length > 0 ? lines.join("\n") : "(菜单暂未公布)";
+  if (lines.length === 0) return "(菜单暂未公布)";
+  const text = lines.join("\n");
+  return text.length > MAX_MENU_TEXT_CHARS
+    ? `${text.slice(0, MAX_MENU_TEXT_CHARS)}…（菜单过长，已截断）`
+    : text;
 }
 
 /** Renders the system prompt for one question from the live config +

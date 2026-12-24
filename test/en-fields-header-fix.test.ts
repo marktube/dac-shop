@@ -44,10 +44,10 @@ async function loginOwner(db: ReturnType<typeof liveDb>): Promise<{ cookie: stri
   });
   const res = await handleAdminRequest(req, db, ENV, { now: () => NOW, limiter: new RateLimiter() });
   const cookie = res.headers.get("set-cookie") ?? "";
-  const m = /admin_session=([^;]+)/.exec(cookie);
+  const m = /__Host-admin_session=([^;]+)/.exec(cookie);
   assert.ok(m, "login should set a session cookie");
   const token = decodeURIComponent(m[1] as string);
-  return { cookie: `admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
+  return { cookie: `__Host-admin_session=${encodeURIComponent(token)}`, csrf: deriveCsrfToken(token) };
 }
 
 async function callAdmin(
