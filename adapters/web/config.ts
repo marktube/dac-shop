@@ -126,6 +126,11 @@ export interface ShopConfig {
   address: string;
   addressEn: string;
   openingHours: string;
+  /** Enforce openingHours on order intake (settings
+   *  `shop.enforce_opening_hours` = "1", 2026-12-24 audit). Unset =
+   *  not enforced, so existing shops keep accepting orders at any
+   *  hour until the owner opts in; new installs seed "1". */
+  enforceOpeningHours: boolean;
   contact: string;
   contactEn: string;
   pickupNote: string;
@@ -204,6 +209,7 @@ export const DEFAULT_CONFIG: ShopConfig = {
   address: "",
   addressEn: "",
   openingHours: "",
+  enforceOpeningHours: false,
   contact: "",
   contactEn: "",
   pickupNote: "到店自取",
@@ -343,6 +349,7 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
     address: pick("shop.address") ?? "",
     addressEn: pick("shop.address_en") ?? "",
     openingHours: pick("shop.opening_hours") ?? "",
+    enforceOpeningHours: pick("shop.enforce_opening_hours") === "1",
     contact: pick("shop.contact") ?? "",
     contactEn: pick("shop.contact_en") ?? "",
     pickupNote: pick("shop.pickup_note") ?? DEFAULT_CONFIG.pickupNote,
@@ -371,6 +378,55 @@ export async function loadShopConfig(db: ShopDb): Promise<ShopConfig> {
         parsePositiveInt(pick("ai.max_retries_per_answer")) ?? DEFAULT_AI_CONFIG.maxRetriesPerAnswer,
     },
   };
+}
+
+/** Parses an opening-hours range like "9:00-17:00" (also "09:00–17:00"
+ *  with an en dash, spaces tolerated) into minutes-from-midnight
+ *  [open, close]. Returns null when the text is not such a range —
+ *  callers must then NOT enforce (fail open, 2026-12-24 audit): a
+ *  free-text display string must never lock a shop out of orders.
+ *  A close at or before open means the range wraps past midnight
+ *  (e.g. "18:00-02:00"); equal open/close means open around the clock. */
+export function parseOpeningHours(raw: string): { openMin: number; closeMin: number } | null {
+  const m = /^\s*(\d{1,2}):([0-5]\d)\s*[-–—~]\s*(\d{1,2}):([0-5]\d)\s*$/.exec(raw);
+  if (!m) return null;
+  const openH = Number(m[1]);
+  const closeH = Number(m[3]);
+  if (openH > 23 || closeH > 24) return null;
+  if (closeH === 24 && Number(m[4]) !== 0) return null;
+  return { openMin: openH * 60 + Number(m[2]), closeMin: closeH * 60 + Number(m[4]) };
+}
+
+/** True when `nowMs` falls inside the shop's opening hours in its own
+ *  timezone. Unparseable hours return true (fail open — see
+ *  parseOpeningHours); enforcement itself is gated by
+ *  ShopConfig.enforceOpeningHours at the call site. */
+export function isWithinOpeningHours(
+  openingHours: string,
+  timeZone: string,
+  nowMs: number,
+): boolean {
+  const range = parseOpeningHours(openingHours);
+  if (!range) return true;
+  const { openMin, closeMin } = range;
+  if (openMin === closeMin) return true;
+  let localMin: number;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).formatToParts(new Date(nowMs));
+    const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0) % 24;
+    const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+    localMin = hour * 60 + minute;
+  } catch {
+    return true; // Unknown timezone in settings: fail open, never lock out.
+  }
+  if (closeMin > openMin) return localMin >= openMin && localMin < closeMin;
+  // Overnight range (close wraps past midnight).
+  return localMin >= openMin || localMin < closeMin;
 }
 
 /** Formats an integer minor-unit amount for display (e.g. 1800 -> "¥18.00"). */

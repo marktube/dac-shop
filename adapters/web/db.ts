@@ -23,6 +23,25 @@ export class DbConflictError extends Error {
   }
 }
 
+/** Thrown by createOrder when a peak limit is already reached at
+ *  insert time (2026-12-24 audit); the handler maps it to SHOP_BUSY. */
+export class DbLimitError extends Error {
+  readonly code = "DB_LIMIT";
+  constructor(message: string) {
+    super(message);
+    this.name = "DbLimitError";
+  }
+}
+
+/** Peak limits enforced atomically inside createOrder (2026-12-24
+ *  audit). An absent limit means "no limit"; sinceMs is the start of
+ *  the per-minute window. */
+export interface CreateOrderLimits {
+  maxOpenOrders?: number | undefined;
+  maxOrdersPerMin?: number | undefined;
+  sinceMs: number;
+}
+
 /** Thrown when a payment confirmation is impossible (already confirmed). */
 export class PayStatusError extends Error {
   readonly code = "PAY_STATUS";
@@ -278,7 +297,12 @@ export interface ShopDb {
    *  The caller already allocated the pickup number (see getPickupCounter);
    *  the UNIQUE(order_date, pickup_no) guard turns a race into a
    *  DbConflictError, and the caller retries the same client UUID. */
-  createOrder(input: OrderInput, tokenHash: string, tokenExpiresAt: number): Promise<OrderRow>;
+  createOrder(
+    input: OrderInput,
+    tokenHash: string,
+    tokenExpiresAt: number,
+    limits?: CreateOrderLimits,
+  ): Promise<OrderRow>;
   /** Moves the order to cancelled via the core state machine.
    *  Returns null when the order does not exist; throws
    *  OrderTransitionError when the current state cannot be cancelled. */
@@ -374,7 +398,17 @@ export interface ShopDb {
    *  one operation (2026-12-24 audit). */
   rotateBindCode(role: string, codeHash: string, identityId: string, expiresAt: number): Promise<void>;
   createIdentity(id: string, openidHash?: string | null): Promise<void>;
-  listPendingOutbox(limit: number): Promise<OutboxRow[]>;
+  /** Pending outbox rows, oldest first. When staleSendingBeforeMs is
+   *  given, 'sending' rows claimed at or before it are included so a
+   *  dead sender's rows can be reclaimed (2026-12-24 audit). */
+  listPendingOutbox(limit: number, staleSendingBeforeMs?: number): Promise<OutboxRow[]>;
+  /** Atomically claims one outbox row for delivery: pending (or
+   *  'sending' claimed more than staleMs ago) -> 'sending'. Returns
+   *  true only for the caller that won the claim, so concurrent
+   *  delivery sweeps cannot send the same alert twice
+   *  (2026-12-24 audit). The row's created_at doubles as the claim
+   *  timestamp once claimed (no schema column for it). */
+  claimOutbox(id: number, nowMs: number, staleMs: number): Promise<boolean>;
   markOutbox(id: number, status: string, attempts: number): Promise<void>;
   countPendingOutbox(): Promise<number>;
   countFailedOutbox(): Promise<number>;
@@ -927,15 +961,23 @@ export class D1ShopDb implements ShopDb {
     input: OrderInput,
     tokenHash: string,
     tokenExpiresAt: number,
+    limits?: CreateOrderLimits,
   ): Promise<OrderRow> {
     const lastNo = parseInt(input.pickup_no, 10);
+    // Peak limits are enforced inside the insert itself (2026-12-24
+    // audit): the orders row lands only while the open-order and
+    // per-minute counts are below their limits, evaluated by the
+    // database within this batch — concurrent requests can no longer
+    // all pass a separate count-then-insert check. Every dependent
+    // row (counter, items, event, token, outbox) is conditional on
+    // the order existing, so a refused order writes nothing at all.
+    // A null limit means "no limit" (the pre-audit behaviour).
+    const maxOpen = limits?.maxOpenOrders ?? null;
+    const maxPerMin = limits?.maxOrdersPerMin ?? null;
+    const sinceMs = limits?.sinceMs ?? 0;
+    const openPlaceholders = OPEN_ORDER_STATUSES.map(() => "?").join(",");
+    const orderExists = "EXISTS (SELECT 1 FROM orders WHERE order_uuid = ?)";
     const statements: D1PreparedStatement[] = [
-      this.db
-        .prepare(
-          "INSERT INTO order_counters (order_date, last_no) VALUES (?, ?) " +
-            "ON CONFLICT(order_date) DO UPDATE SET last_no = excluded.last_no",
-        )
-        .bind(input.order_date, lastNo),
       this.db
         .prepare(
           "INSERT INTO orders (order_uuid, request_hash, pickup_no, order_date, " +
@@ -943,7 +985,9 @@ export class D1ShopDb implements ShopDb {
             "requested_at, requested_text, fulfillment_fields, currency_unit, " +
             "minor_unit, total_amount, pay_level, pay_status, order_status, " +
             "note, created_at, updated_at) " +
-            "VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', 'created', ?, ?, ?)",
+            "SELECT ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', 'created', ?, ?, ? " +
+            `WHERE (? IS NULL OR (SELECT COUNT(*) FROM orders WHERE order_status IN (${openPlaceholders})) < ?) ` +
+            "AND (? IS NULL OR (SELECT COUNT(*) FROM orders WHERE created_at >= ?) < ?)",
         )
         .bind(
           input.order_uuid,
@@ -964,14 +1008,28 @@ export class D1ShopDb implements ShopDb {
           input.note ?? null,
           input.created_at,
           input.created_at,
+          maxOpen,
+          ...OPEN_ORDER_STATUSES,
+          maxOpen,
+          maxPerMin,
+          sinceMs,
+          maxPerMin,
         ),
+      this.db
+        .prepare(
+          "INSERT INTO order_counters (order_date, last_no) SELECT ?, ? " +
+            `WHERE ${orderExists} ` +
+            "ON CONFLICT(order_date) DO UPDATE SET last_no = excluded.last_no",
+        )
+        .bind(input.order_date, lastNo, input.order_uuid),
     ];
     input.items.forEach((item, i) => {
       statements.push(
         this.db
           .prepare(
             "INSERT INTO order_items (order_uuid, line_no, product_id, name_snapshot, " +
-              "price_amount_snapshot, options_snapshot, qty, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+              "price_amount_snapshot, options_snapshot, qty, note) " +
+              `SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${orderExists}`,
           )
           .bind(
             input.order_uuid,
@@ -982,26 +1040,29 @@ export class D1ShopDb implements ShopDb {
             JSON.stringify(item.options),
             item.qty,
             item.note ?? null,
+            input.order_uuid,
           ),
       );
     });
     statements.push(
       this.db
         .prepare(
-          "INSERT INTO order_events (order_uuid, event, actor, created_at) VALUES (?, 'created', 'customer', ?)",
+          "INSERT INTO order_events (order_uuid, event, actor, created_at) " +
+            `SELECT ?, 'created', 'customer', ? WHERE ${orderExists}`,
         )
-        .bind(input.order_uuid, input.created_at),
+        .bind(input.order_uuid, input.created_at, input.order_uuid),
       this.db
         .prepare(
-          "INSERT INTO order_lookup_tokens (token_hash, order_uuid, expires_at) VALUES (?, ?, ?)",
+          "INSERT INTO order_lookup_tokens (token_hash, order_uuid, expires_at) " +
+            `SELECT ?, ?, ? WHERE ${orderExists}`,
         )
-        .bind(tokenHash, input.order_uuid, tokenExpiresAt),
+        .bind(tokenHash, input.order_uuid, tokenExpiresAt, input.order_uuid),
       this.db
         .prepare(
           "INSERT INTO order_alert_outbox (order_uuid, channel, status, attempts, created_at) " +
-            "VALUES (?, 'wecom', 'pending', 0, ?)",
+            `SELECT ?, 'wecom', 'pending', 0, ? WHERE ${orderExists}`,
         )
-        .bind(input.order_uuid, input.created_at),
+        .bind(input.order_uuid, input.created_at, input.order_uuid),
     );
     try {
       await this.db.batch(statements);
@@ -1009,7 +1070,14 @@ export class D1ShopDb implements ShopDb {
       throw asDbConflict(e);
     }
     const created = await this.getOrderByUuid(input.order_uuid);
-    if (!created) throw new Error("createOrder: order vanished after insert");
+    if (!created) {
+      // The conditional insert wrote nothing: a peak limit was already
+      // reached when the batch ran (2026-12-24 audit).
+      if (maxOpen !== null || maxPerMin !== null) {
+        throw new DbLimitError("Peak order limit reached at insert time");
+      }
+      throw new Error("createOrder: order vanished after insert");
+    }
     return created;
   }
 
@@ -1450,15 +1518,34 @@ export class D1ShopDb implements ShopDb {
       .run();
   }
 
-  async listPendingOutbox(limit: number): Promise<OutboxRow[]> {
+  async listPendingOutbox(limit: number, staleSendingBeforeMs?: number): Promise<OutboxRow[]> {
+    const staleBefore = staleSendingBeforeMs ?? null;
     const { results } = await this.db
       .prepare(
         "SELECT id, order_uuid, channel, status, attempts, created_at " +
-          "FROM order_alert_outbox WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+          "FROM order_alert_outbox WHERE status = 'pending' " +
+          "OR (status = 'sending' AND ? IS NOT NULL AND created_at <= ?) " +
+          "ORDER BY id ASC LIMIT ?",
       )
-      .bind(limit)
+      .bind(staleBefore, staleBefore, limit)
       .all<OutboxRow>();
     return results;
+  }
+
+  async claimOutbox(id: number, nowMs: number, staleMs: number): Promise<boolean> {
+    // Conditional claim (2026-12-24 audit): exactly one concurrent
+    // sweep flips the row to 'sending'; created_at then holds the
+    // claim time, so a sender that dies mid-delivery leaves a row a
+    // later sweep can reclaim once it is staleMs old.
+    const updated = await this.db
+      .prepare(
+        "UPDATE order_alert_outbox SET status = 'sending', created_at = ? " +
+          "WHERE id = ? AND (status = 'pending' " +
+          "OR (status = 'sending' AND created_at <= ?))",
+      )
+      .bind(nowMs, id, nowMs - staleMs)
+      .run();
+    return (updated.meta?.changes ?? 0) > 0;
   }
 
   async markOutbox(id: number, status: string, attempts: number): Promise<void> {
@@ -2088,7 +2175,27 @@ export class MemoryShopDb implements ShopDb {
     input: OrderInput,
     tokenHash: string,
     tokenExpiresAt: number,
+    limits?: CreateOrderLimits,
   ): Promise<OrderRow> {
+    // Peak limits checked and inserted with no await in between, so
+    // the check-and-insert is atomic in-process (2026-12-24 audit;
+    // D1ShopDb enforces the same rule inside its insert SQL).
+    if (limits?.maxOpenOrders !== undefined) {
+      const open = [...this.orders.values()].filter((o) =>
+        OPEN_ORDER_STATUSES.includes(o.order_status),
+      ).length;
+      if (open >= limits.maxOpenOrders) {
+        throw new DbLimitError("Peak order limit reached at insert time");
+      }
+    }
+    if (limits?.maxOrdersPerMin !== undefined) {
+      const recent = [...this.orders.values()].filter(
+        (o) => o.created_at >= limits.sinceMs,
+      ).length;
+      if (recent >= limits.maxOrdersPerMin) {
+        throw new DbLimitError("Peak order limit reached at insert time");
+      }
+    }
     if (this.orders.has(input.order_uuid)) {
       throw new DbConflictError(`UNIQUE constraint failed: orders.order_uuid (${input.order_uuid})`);
     }
@@ -2414,8 +2521,30 @@ export class MemoryShopDb implements ShopDb {
     void _openidHash;
   }
 
-  async listPendingOutbox(limit: number): Promise<OutboxRow[]> {
-    return this.outbox.filter((r) => r.status === "pending").slice(0, limit).map((r) => ({ ...r }));
+  async listPendingOutbox(limit: number, staleSendingBeforeMs?: number): Promise<OutboxRow[]> {
+    return this.outbox
+      .filter(
+        (r) =>
+          r.status === "pending" ||
+          (r.status === "sending" &&
+            staleSendingBeforeMs !== undefined &&
+            r.created_at <= staleSendingBeforeMs),
+      )
+      .slice(0, limit)
+      .map((r) => ({ ...r }));
+  }
+
+  async claimOutbox(id: number, nowMs: number, staleMs: number): Promise<boolean> {
+    // Same conditional claim as D1ShopDb (2026-12-24 audit); no await
+    // between check and flip, so exactly one caller wins in-process.
+    const row = this.outbox.find((r) => r.id === id);
+    if (!row) return false;
+    if (row.status === "pending" || (row.status === "sending" && row.created_at <= nowMs - staleMs)) {
+      row.status = "sending";
+      row.created_at = nowMs;
+      return true;
+    }
+    return false;
   }
 
   async markOutbox(id: number, status: string, attempts: number): Promise<void> {

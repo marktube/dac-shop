@@ -49,11 +49,20 @@ export class TurnstileUnavailableError extends Error {
  * `fetchImpl` is injectable so tests can stub the siteverify call
  * without touching the network; production passes the global fetch.
  */
+/** Token length cap (2026-12-24 audit): oversized tokens are rejected
+ *  locally and never forwarded to siteverify. */
+export const MAX_TURNSTILE_TOKEN_LEN = 2048;
+
+/** siteverify fetch timeout (2026-12-24 audit): a hung endpoint must
+ *  fail closed quickly instead of holding the invocation. */
+export const TURNSTILE_FETCH_TIMEOUT_MS = 5_000;
+
 export async function verifyTurnstileToken(
   token: string,
   secret: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<boolean> {
+  if (token.length === 0 || token.length > MAX_TURNSTILE_TOKEN_LEN) return false;
   const body = new URLSearchParams({ secret, response: token });
   let res: Response;
   try {
@@ -61,6 +70,7 @@ export async function verifyTurnstileToken(
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: body.toString(),
+      signal: AbortSignal.timeout(TURNSTILE_FETCH_TIMEOUT_MS),
     });
   } catch (e) {
     throw new TurnstileUnavailableError(

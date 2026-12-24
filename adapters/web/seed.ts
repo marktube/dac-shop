@@ -70,6 +70,17 @@ export interface SeedProductLine {
 }
 
 /** The product lines a seed menu file defines, in display order. */
+/** Sort fields are interpolated into seed SQL unquoted, so they must
+ *  be integers before they get anywhere near a statement
+ *  (2026-12-24 audit): a crafted menu.json sort string could
+ *  otherwise inject SQL into the shop database during seeding. */
+function validateSort(value: unknown, label: string): number {
+  if (!Number.isInteger(value)) {
+    throw new Error(`seed ${label} sort must be an integer, got ${JSON.stringify(value)}`);
+  }
+  return value as number;
+}
+
 export function productLinesFromSeedMenu(menu: SeedMenuFile): SeedProductLine[] {
   return menu.series.map((series) => ({
     line_id: series.id,
@@ -78,7 +89,7 @@ export function productLinesFromSeedMenu(menu: SeedMenuFile): SeedProductLine[] 
     description: series.description ?? null,
     description_en: series.description_en ?? null,
     image_key: null,
-    sort_order: series.sort,
+    sort_order: validateSort(series.sort, `series ${series.id}`),
   }));
 }
 
@@ -125,7 +136,9 @@ export function productsFromSeedMenu(menu: SeedMenuFile): SeedProduct[] {
         option_groups: p.option_groups ?? [],
         image_key: p.image_key ?? null,
         available: p.available,
-        sort_order: series.sort * 100 + p.sort,
+        sort_order:
+          validateSort(series.sort, `series ${series.id}`) * 100 +
+          validateSort(p.sort, `product ${p.id}`),
       });
     }
   }
@@ -192,6 +205,9 @@ export function settingsFromSeedBrand(brand: SeedBrandFile): Record<string, stri
   set("shop.address", brand.shop?.address);
   set("shop.address_en", brand.shop?.address_en);
   set("shop.opening_hours", brand.shop?.opening_hours);
+  // New installs enforce opening hours on order intake by default
+  // (2026-12-24 audit); existing shops without the key are unaffected.
+  set("shop.enforce_opening_hours", brand.shop?.enforce_opening_hours);
   set("shop.contact", brand.shop?.contact);
   set("shop.contact_en", brand.shop?.contact_en);
   set("shop.pickup_note", brand.shop?.pickup_note);
