@@ -21,6 +21,23 @@ export const MAX_WECOM_TEXT_BYTES = 2040;
  *  rows can progress (2026-12-24 audit). */
 export const MAX_OUTBOX_ATTEMPTS = 10;
 
+/** Webhook fetch timeout (2026-12-24 audit): one hung send must not
+ *  stall the rest of the delivery batch. */
+export const WECOM_FETCH_TIMEOUT_MS = 5_000;
+
+/** How long an outbox row may sit in 'sending' before another delivery
+ *  sweep may reclaim it (2026-12-24 audit): covers a sender that died
+ *  after claiming but before marking the row. */
+export const OUTBOX_CLAIM_STALE_MS = 5 * 60_000;
+
+/** Strips CR/LF and other control/format characters from a
+ *  customer-controlled field before it enters the line-structured
+ *  staff alert (2026-12-24 audit): embedded newlines could otherwise
+ *  forge pickup-number / total / desk lines inside a genuine alert. */
+export function sanitizeAlertField(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}]+/gu, " ");
+}
+
 /** Truncates text to at most `maxBytes` UTF-8 bytes on a character
  *  boundary, appending an ellipsis when anything was cut. */
 export function truncateUtf8Bytes(text: string, maxBytes: number): string {
@@ -57,6 +74,7 @@ res = await fetchFn(webhookUrl, {
 method: "POST",
 headers: { "content-type": "application/json"},
 body: JSON.stringify({ msgtype: "text", text: { content: truncateUtf8Bytes(text, MAX_WECOM_TEXT_BYTES)}}),
+signal: AbortSignal.timeout(WECOM_FETCH_TIMEOUT_MS),
 });
 } catch (e) {
 return { ok: false, error: e instanceof Error? e.message: String(e)};
@@ -82,15 +100,15 @@ let labels = "";
 try {
 const opts = JSON.parse(item.options_snapshot) as Record<string, { label: string}>;
 labels = Object.values(opts)
-.map((o) => o.label)
+.map((o) => sanitizeAlertField(o.label))
 .join(" / ");
 } catch {
 // A malformed snapshot degrades to no labels.
 }
-const note = item.note? `（${item.note}）`: "";
-return `${item.name_snapshot} × ${item.qty}${labels? `（${labels}）`: ""}${note}`;
+const note = item.note? `（${sanitizeAlertField(item.note)}）`: "";
+return `${sanitizeAlertField(item.name_snapshot)} × ${item.qty}${labels? `（${labels}）`: ""}${note}`;
 });
-const fulfilment = FULFILLMENT_MODE_LABELS[order.fulfillment_mode]?? order.fulfillment_mode;
+const fulfilment = sanitizeAlertField(FULFILLMENT_MODE_LABELS[order.fulfillment_mode]?? order.fulfillment_mode);
 const parts = [`取餐号 ${order.pickup_no} · ${formatAmount(order.total_amount, order.currency_unit, order.minor_unit)}`];
 parts.push(...lines);
 let meta = fulfilment;
@@ -101,11 +119,11 @@ return JSON.parse(order.fulfillment_fields?? "null") as Record<string, string> |
 return null;
 }
 })();
-if (fields?.desk_no) meta += ` · 工位 ${fields.desk_no}`;
-if (order.requested_text) meta += ` · ${order.requested_text}`;
+if (fields?.desk_no) meta += ` · 工位 ${sanitizeAlertField(fields.desk_no)}`;
+if (order.requested_text) meta += ` · ${sanitizeAlertField(order.requested_text)}`;
 parts.push(meta);
-if (order.customer_name) parts.push(`称呼：${order.customer_name}`);
-if (order.note) parts.push(`整单备注：${order.note}`);
+if (order.customer_name) parts.push(`称呼：${sanitizeAlertField(order.customer_name)}`);
+if (order.note) parts.push(`整单备注：${sanitizeAlertField(order.note)}`);
 return parts.join("\n");
 }
 
@@ -123,16 +141,32 @@ skipped: string | null;
 * cannot head-of-line block later alerts (2026-12-24 audit). */
 export async function deliverPendingAlerts(
 db: ShopDb,
-opts: { webhookUrl?: string | undefined; fetchFn?: FetchFn | undefined; limit?: number | undefined},
+opts: {
+webhookUrl?: string | undefined;
+fetchFn?: FetchFn | undefined;
+limit?: number | undefined;
+/** Injectable clock for claim/staleness (tests); default Date.now(). */
+nowMs?: number | undefined;
+},
 ): Promise<DeliverSummary> {
 if (!opts.webhookUrl) {
 return { attempted: 0, sent: 0, failed: 0, skipped: "no-webhook"};
 }
 const fetchFn = opts.fetchFn?? fetch;
-const pending = await db.listPendingOutbox(opts.limit?? 10);
+const nowMs = opts.nowMs?? Date.now();
+// Stale 'sending' rows (a sender died mid-delivery) are listed again
+// so they can be reclaimed below (2026-12-24 audit).
+const pending = await db.listPendingOutbox(opts.limit?? 10, nowMs - OUTBOX_CLAIM_STALE_MS);
 let sent = 0;
 let failed = 0;
+let attempted = 0;
 for (const row of pending) {
+// Atomic claim (pending/stale-sending -> sending) before any send:
+// a concurrent sweep that listed the same row loses the claim and
+// skips it, so staff never get the alert twice (2026-12-24 audit).
+const claimed = await db.claimOutbox(row.id, nowMs, OUTBOX_CLAIM_STALE_MS);
+if (!claimed) continue;
+attempted += 1;
 const order = await db.getOrderByUuid(row.order_uuid);
 if (!order) {
 await db.markOutbox(row.id, "failed", row.attempts + 1);
@@ -149,5 +183,5 @@ await db.markOutbox(row.id, attempts >= MAX_OUTBOX_ATTEMPTS? "failed": "pending"
 failed += 1;
 }
 }
-return { attempted: pending.length, sent, failed, skipped: null};
+return { attempted, sent, failed, skipped: null};
 }

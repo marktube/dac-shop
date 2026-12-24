@@ -311,6 +311,7 @@ test("audit-medium: wecom text truncates under the byte limit; poison rows fail 
       currency_unit: "CNY",
       minor_unit: 100,
     }),
+    claimOutbox: async () => true,
     markOutbox: async (id: number, status: string, attempts: number) => {
       marks.push([id, status, attempts]);
     },

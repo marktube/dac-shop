@@ -208,7 +208,7 @@ test("seed: generated seed.sql applies and matches a fresh regeneration", () => 
   const productCount = db.prepare("SELECT COUNT(*) AS n FROM products").get() as { n: number };
   assert.equal(productCount.n, 9);
   const settingCount = db.prepare("SELECT COUNT(*) AS n FROM settings").get() as { n: number };
-  assert.equal(settingCount.n, 41); // 39 (2026-12-23) + 2 default limits keys (2026-12-24 audit).
+  assert.equal(settingCount.n, 42); // 39 (2026-12-23) + 2 default limits keys + enforce_opening_hours (2026-12-24 audit).
   const dirty = db
     .prepare("SELECT option_groups FROM products WHERE product_id = 'geisha-dirty'")
     .get() as { option_groups: string };
