@@ -70,6 +70,12 @@ npx @marktube/create-dac-shop
 
 ## 第三步：打开域名验证
 
+店铺只在自定义域名上提供服务：`wrangler.toml` 里 `workers_dev = false`、
+`preview_urls = false`（2026-12-24 安全审计），`*.workers.dev` 地址打不开是
+故意的——这样挂在自定义域名上的 Access / WAF / 限流规则才不会被绕开。
+如果域名还没绑到 Worker，先在 Cloudflare 控制台 → Workers → 你的 Worker →
+Settings → Domains & Routes 里把域名加为 Custom Domain，再打开验证。
+
 浏览器打开 `https://你的域名/`，应该看到店铺首页；点“去点单”，下一单，
 再到 `https://你的域名/admin` 用刚才的口令登录，看订单进来没有。
 

@@ -459,6 +459,10 @@ export class Wizard {
       // raise or clear them in admin settings.
       ["limits.max_open_orders", "20"],
       ["limits.max_orders_per_min", "10"],
+      // Enforce opening hours from day one (2026-12-24 audit): the
+      // example seed may carry shop.enforce_opening_hours, but a fresh
+      // install must not silently accept orders while closed.
+      ["shop.enforce_opening_hours", "1"],
     ];
     for (const [key, value] of overrides) {
       await this.cf.d1Query(this.state.databaseId, settingsUpsert(key, value));
