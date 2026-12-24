@@ -69,10 +69,16 @@ function formReq(
   fields: Record<string, string>,
   headers?: Record<string, string>,
 ): Request {
+  // Double-submit pair (2026-12-24 audit): login/join POSTs must
+  // carry the __Host-form_csrf cookie value in the _csrf field.
   return new Request(`https://shop.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-    body: new URLSearchParams(fields),
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+      ...headers,
+    },
+    body: new URLSearchParams({ ...fields, _csrf: "test-form-csrf-token-0123456789abcdef" }),
   });
 }
 
@@ -220,12 +226,15 @@ test("manager-mode: full join flow ends at /manager, and logout returns to /mana
   assert.match(page.text, /<h2>菜单<\/h2>/);
   assert.match(page.text, /产品经理/);
   assert.match(page.text, /href="\/manager"/);
-  assert.match(page.text, /href="\/manager\/logout"/);
+  assert.match(page.text, /<form method="post" action="\/manager\/logout">/);
   assert.doesNotMatch(page.text, /href="\/admin/);
   assert.doesNotMatch(page.text, /href="\/admin"/);
   assert.doesNotMatch(page.text, /href="\/staff/);
   // Manager logout revokes the session and returns to the join page.
-  const out = await callAdmin(db, new Request("https://shop.test/manager/logout", { headers: { cookie: managerCookie } }));
+  const out = await callAdmin(db, new Request("https://shop.test/manager/logout", {
+    method: "POST",
+    headers: { cookie: managerCookie, "x-csrf-token": deriveCsrfToken(managerToken) },
+  }));
   assert.equal(out.status, 302);
   assert.equal(out.headers.get("location"), "/manager/join");
   assert.equal((await db.getSessionByHash(hashSessionToken(managerToken)))?.revoked, 1);

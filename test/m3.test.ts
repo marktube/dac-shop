@@ -73,10 +73,16 @@ function formReq(
   fields: Record<string, string>,
   headers?: Record<string, string>,
 ): Request {
+  // Double-submit pair (2026-12-24 audit): login/join POSTs must
+  // carry the __Host-form_csrf cookie value in the _csrf field.
   return new Request(`https://shop.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-    body: new URLSearchParams(fields),
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+      ...headers,
+    },
+    body: new URLSearchParams({ ...fields, _csrf: "test-form-csrf-token-0123456789abcdef" }),
   });
 }
 
@@ -199,7 +205,9 @@ test("m3: login rejects a wrong passphrase and rate-limits after 5 failures", as
     );
     assert.equal(res.status, 401, res.text);
     assert.match(res.text, /口令不正确/);
-    assert.equal(res.headers.get("set-cookie"), null);
+    // No session cookie on failure (the re-rendered form does set
+    // a fresh double-submit CSRF cookie, 2026-12-24 audit).
+    assert.doesNotMatch(res.headers.get("set-cookie") ?? "", /__Host-admin_session/);
   }
   const blocked = await callAdmin(
     db,
@@ -272,10 +280,13 @@ test("m3: authenticated admin sees the orders list; session expires after 12h", 
 
 test("m3: logout revokes the session", async () => {
   const db = seedDb();
-  const { cookie } = await loginOwner(db);
+  const { cookie, csrf } = await loginOwner(db);
   const out = await callAdmin(
     db,
-    new Request("https://shop.test/admin/logout", { headers: { cookie } }),
+    new Request("https://shop.test/admin/logout", {
+      method: "POST",
+      headers: { cookie, "x-csrf-token": csrf },
+    }),
   );
   assert.equal(out.status, 302);
   assert.match(out.headers.get("set-cookie") ?? "", /Max-Age=0/);
