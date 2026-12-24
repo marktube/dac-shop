@@ -35,7 +35,10 @@ export class OrderTransitionError extends Error {
 
 /** Returns the next status, or throws OrderTransitionError. */
 export function transitionOrder(from: OrderStatus, to: OrderStatus): OrderStatus {
-  if (from === to) return from;
+  // Same-state moves are rejected, not silently accepted (2026-12-24
+  // audit): a no-op transition used to append an audit event and churn
+  // updated_at on every repeat, including on terminal orders.
+  if (from === to) throw new OrderTransitionError(from, to);
   const allowed = ORDER_TRANSITIONS[from] ?? [];
   if (!allowed.includes(to)) throw new OrderTransitionError(from, to);
   return to;
@@ -110,6 +113,10 @@ export interface PricingOptions {
   maxQtyPerLine?: number | undefined;
   /** Max lines per order. Default 50. */
   maxLines?: number | undefined;
+  /** Max total units across all lines of one order (2026-12-24 audit).
+   *  Default 40 — one order counts as one open-order slot for peak
+   *  limiting, so its unit count needs its own aggregate cap. */
+  maxTotalQty?: number | undefined;
 }
 
 export interface PricedLine {
@@ -117,6 +124,10 @@ export interface PricedLine {
   qty: number;
   unit_amount: number;
   line_total: number;
+  /** The exact selections that were priced (2026-12-24 audit): the
+   *  stored snapshot is built from this list, so what the kitchen
+   *  sees can never diverge from what was charged. */
+  options: { option_id: string; group_id: string; price_delta: number }[];
 }
 
 export interface PricingResult {
@@ -137,11 +148,38 @@ export function priceOrder(
 ): PricingResult {
   const maxQtyPerLine = opts.maxQtyPerLine ?? 10;
   const maxLines = opts.maxLines ?? 50;
+  const maxTotalQty = opts.maxTotalQty ?? 40;
   if (lines.length === 0) {
     throw new PricingError("EMPTY_CART", "Cart is empty");
   }
   if (lines.length > maxLines) {
     throw new PricingError("QUANTITY_INVALID", `Too many lines: ${lines.length} > ${maxLines}`);
+  }
+  // Aggregate quantity caps (2026-12-24 audit): duplicate lines of one
+  // product sum toward the per-item cap, and the whole order has a
+  // total-units cap — repeating a line can no longer multiply either.
+  const qtyByProduct = new Map<string, number>();
+  let totalQty = 0;
+  for (const line of lines) {
+    if (Number.isInteger(line.qty) && line.qty > 0) {
+      qtyByProduct.set(line.product_id, (qtyByProduct.get(line.product_id) ?? 0) + line.qty);
+      totalQty += line.qty;
+    }
+  }
+  if (totalQty > maxTotalQty) {
+    throw new PricingError(
+      "QUANTITY_INVALID",
+      `Too many units in one order: ${totalQty} > ${maxTotalQty}`,
+    );
+  }
+  for (const [productId, qty] of qtyByProduct) {
+    if (qty > maxQtyPerLine) {
+      throw new PricingError(
+        "QUANTITY_INVALID",
+        `Invalid quantity for ${productId}: ${qty} across duplicate lines (allowed 1..${maxQtyPerLine})`,
+        productId,
+      );
+    }
   }
   let total = 0;
   const priced: PricedLine[] = [];
@@ -176,6 +214,7 @@ export function priceOrder(
     // or stack mutually exclusive ones.
     const seenOptions = new Set<string>();
     const selectedGroups = new Set<string>();
+    const pricedOptions: PricedLine["options"] = [];
     for (const opt of line.options ?? []) {
       if (seenOptions.has(opt.option_id)) {
         throw new PricingError(
@@ -216,6 +255,7 @@ export function priceOrder(
         );
       }
       unit += delta;
+      pricedOptions.push({ option_id: opt.option_id, group_id: group.id, price_delta: delta });
     }
     for (const group of product.option_groups) {
       if (group.required && !selectedGroups.has(group.id)) {
@@ -235,7 +275,13 @@ export function priceOrder(
       );
     }
     total += lineTotal;
-    priced.push({ product_id: line.product_id, qty: line.qty, unit_amount: unit, line_total: lineTotal });
+    priced.push({
+      product_id: line.product_id,
+      qty: line.qty,
+      unit_amount: unit,
+      line_total: lineTotal,
+      options: pricedOptions,
+    });
   }
   return { total_amount: total, lines: priced };
 }

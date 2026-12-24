@@ -818,7 +818,9 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
       const opts = g.options
         .map(
           (o) =>
-            `<label><input type="radio" name="opt-${esc(p.product_id)}-${esc(g.id)}" value="${esc(o.id)}"${o.id === g.default_option_id ? " checked" : ""}${soldOut ? " disabled" : ""}><span>${esc(lang === "en" && o.label_en ? o.label_en : o.label)}</span></label>`,
+            // Paid options show their delta on the label (2026-12-24
+            // audit): the charged price must never surprise at lookup.
+            `<label><input type="radio" name="opt-${esc(p.product_id)}-${esc(g.id)}" value="${esc(o.id)}"${o.id === g.default_option_id ? " checked" : ""}${soldOut ? " disabled" : ""}><span>${esc(lang === "en" && o.label_en ? o.label_en : o.label)}${o.price_delta > 0 ? ` +${esc(formatAmount(o.price_delta, config.currencyUnit, config.minorUnit))}` : ""}</span></label>`,
         )
         .join("");
       return `<div class="opt-group" data-group="${esc(g.id)}"><div class="label">${esc(groupName)}</div>${opts}</div>`;
@@ -847,7 +849,7 @@ function productCardHtml(config: ShopConfig, p: DisplayProduct, lang: Lang): str
  *  All user-visible strings come from the i18n table (JSON-encoded so
  *  quotes can never break out of the script); the cart shows the
  *  English product name on the ?lang=en page. */
-function orderScriptHtml(lang: Lang): string {
+function orderScriptHtml(config: ShopConfig, lang: Lang): string {
   const t = ui(lang);
   const jsStr = (s: string): string => JSON.stringify(s);
   const js = [
@@ -860,26 +862,37 @@ function orderScriptHtml(lang: Lang): string {
     "var totalEl=document.getElementById('cart-total');",
     "var checkoutBtn=document.getElementById('checkout-btn');",
     "var errorEl=document.getElementById('order-error');",
-    "function money(fen){return '¥'+(fen/100).toFixed(2);}",
+    // Money formatting follows the shop config, not a hardcoded
+    // ¥/100 (2026-12-24 audit).
+    `var MINOR_UNIT=${JSON.stringify(config.minorUnit)};var CURRENCY_SYMBOL=${jsStr(config.currencyUnit === "CNY" ? "¥" : config.currencyUnit + " ")};`,
+    "function money(amount){return CURRENCY_SYMBOL+(amount/MINOR_UNIT).toFixed(2);}",
     "function displayName(p){return (LANG==='en'&&p.name_en)?p.name_en:p.name;}",
     // Product names are manager-writable stored strings; escape before
     // innerHTML (2026-12-24 audit: stored XSS via cart line).
     "function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}",
+    // Returns the bare option ids the server contract expects, plus
+    // group:option keys so renderCart can sum each selected option's
+    // price delta from the menu JSON (2026-12-24 audit) — option ids
+    // alone are not unique across groups.
     "function selectedOptions(card){",
-    "  var out=[];",
+    "  var ids=[];var keys=[];",
     "  var groups=card.querySelectorAll('.opt-group');",
     "  for(var i=0;i<groups.length;i++){",
     "    var checked=groups[i].querySelector('input:checked');",
-    "    if(checked){out.push(checked.value);}",
+    "    if(checked){ids.push(checked.value);keys.push(groups[i].getAttribute('data-group')+':'+checked.value);}",
     "  }",
-    "  return out;",
+    "  return {ids:ids,keys:keys};",
     "}",
     "function renderCart(){",
     `  if(cart.length===0){cartEl.innerHTML='<div class="muted">'+${jsStr(t.cartEmpty)}+'</div>';totalEl.textContent='';checkoutBtn.disabled=true;return;}`,
     "  var total=0;var html='';",
     "  cart.forEach(function(line,idx){",
     "    var p=MENU[line.product_id];",
-    "    var lineTotal=p.price_amount*line.qty;total+=lineTotal;",
+    // Cart total includes paid option deltas, matching server pricing
+    // (2026-12-24 audit) — it used to understate the charged amount.
+    "    var unit=p.price_amount;",
+    "    (line.option_keys||[]).forEach(function(k){unit+=(p.option_deltas&&p.option_deltas[k])||0;});",
+    "    var lineTotal=unit*line.qty;total+=lineTotal;",
     `    html+='<div class="line">'+escHtml(displayName(p))+' × '+line.qty+' · '+money(lineTotal)+' <button type="button" data-remove="'+idx+'">'+${jsStr(t.remove)}+'</button></div>';`,
     "  });",
     `  cartEl.innerHTML=html;totalEl.textContent=${jsStr(t.total)}+' '+money(total);checkoutBtn.disabled=false;`,
@@ -901,12 +914,12 @@ function orderScriptHtml(lang: Lang): string {
     "    var qty2=parseInt(card2.querySelector('[data-qty-value]').textContent,10);",
     "    var noteEl=card2.querySelector('[data-line-note]');",
     "    var note=noteEl?noteEl.value.trim():'';",
-    "    var opts=selectedOptions(card2);",
+    "    var sel=selectedOptions(card2);var opts=sel.ids;",
     "    var key=pid+'|'+opts.join(',');",
     "    var found=null;",
     "    for(var i=0;i<cart.length;i++){if(cart[i].key===key){found=cart[i];break;}}",
     "    if(found){found.qty=Math.min(4,found.qty+qty2);}",
-    "    else{cart.push({key:key,product_id:pid,qty:qty2,options:opts,note:note});}",
+    "    else{cart.push({key:key,product_id:pid,qty:qty2,options:opts,option_keys:sel.keys,note:note});}",
     "    if(noteEl){noteEl.value='';}",
     "    renderCart();",
     "    document.getElementById('cart').scrollIntoView({behavior:'smooth'});",
@@ -1005,7 +1018,22 @@ export function renderOrderPage(
   const hasLineSections = sectionsList.some((sec) => sec.line !== null);
   const menuJson = JSON.stringify(
     Object.fromEntries(
-      products.map((p) => [p.product_id, { name: p.name, name_en: p.name_en, price_amount: p.price_amount }]),
+      products.map((p) => [
+        p.product_id,
+        {
+          name: p.name,
+          name_en: p.name_en,
+          price_amount: p.price_amount,
+          // Per-option price deltas keyed "group:option" so the cart
+          // can total paid options exactly as the server prices them
+          // (2026-12-24 audit).
+          option_deltas: Object.fromEntries(
+            p.option_groups.flatMap((g) =>
+              g.options.map((o) => [`${g.id}:${o.id}`, o.price_delta]),
+            ),
+          ),
+        },
+      ]),
     ),
   ).replace(/</g, "\\u003c");
   const modeLabel = (mode: string): string =>
@@ -1054,7 +1082,7 @@ export function renderOrderPage(
     `<div id="cart"><div id="cart-lines"></div><div class="total" id="cart-total"></div>` +
     `<button type="submit" form="checkout-form" class="checkout-btn" id="checkout-btn" disabled>${esc(t.submitOrder)}</button></div>` +
     `<script type="application/json" id="menu-data">${menuJson}</script>` +
-    orderScriptHtml(lang);
+    orderScriptHtml(config, lang);
   return pageShell(config, t.orderTitle, body, "", turnstileScriptHtml(), lang);
 }
 
@@ -1108,6 +1136,12 @@ export function renderLookupPage(
  *  image. A confirmed / refunded order states that plainly instead. */
 function payBlockHtml(config: ShopConfig, order: OrderRow): string {
   const amount = formatAmount(order.total_amount, order.currency_unit, order.minor_unit);
+  // Terminal non-payable states never show a payment code
+  // (2026-12-24 audit): a cancelled order soliciting scan payment
+  // invites paying for an order that will not be fulfilled.
+  if (order.order_status === "cancelled") {
+    return `<p class="kv">订单已取消，无需付款。</p>`;
+  }
   if (order.pay_level !== 2) {
     return `<p class="kv">到店付（取餐时柜台结算）</p>`;
   }
@@ -1116,6 +1150,9 @@ function payBlockHtml(config: ShopConfig, order: OrderRow): string {
   }
   if (order.pay_status === "refunded") {
     return `<p class="kv">已退款（商户收款码）</p>`;
+  }
+  if (order.order_status === "completed") {
+    return `<p class="kv">订单已完成，无需再付款。</p>`;
   }
   const codes: { key: string; label: string }[] = [];
   if (config.payQrWechatImageKey) codes.push({ key: config.payQrWechatImageKey, label: "微信" });

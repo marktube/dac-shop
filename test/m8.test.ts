@@ -102,11 +102,16 @@ function req(method: string, path: string, body?: unknown, headers?: Record<stri
   return new Request(`https://shop.test${path}`, init);
 }
 
+// Double-submit pair (2026-12-24 audit): login/join POSTs must
+// carry the __Host-form_csrf cookie value in the _csrf field.
 function formReq(path: string, fields: Record<string, string>): Request {
   return new Request(`https://shop.test${path}`, {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(fields),
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+    },
+    body: new URLSearchParams({ ...fields, _csrf: "test-form-csrf-token-0123456789abcdef" }),
   });
 }
 

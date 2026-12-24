@@ -68,6 +68,14 @@ export const MAX_CONTACT_LEN = 11;
 export const MAX_TEXT_LEN = 100;
 export const MAX_NOTE_LEN = 500;
 export const MAX_LINE_NOTE_LEN = 200;
+/** fulfillment_fields caps (2026-12-24 audit): at most 8 entries with
+ *  keys up to 40 chars (values keep the MAX_TEXT_LEN cap). */
+export const MAX_FULFILLMENT_FIELDS = 8;
+export const MAX_FULFILLMENT_KEY_LEN = 40;
+/** Turnstile token length cap (2026-12-24 audit), defined with the
+ *  verifier and re-exported here for request validation. */
+export { MAX_TURNSTILE_TOKEN_LEN } from "./turnstile.ts";
+import { MAX_TURNSTILE_TOKEN_LEN } from "./turnstile.ts";
 
 /** Mainland China mobile: 11 digits, 1 + [3-9] + 9 digits. */
 export const MAINLAND_MOBILE_RE = /^1[3-9]\d{9}$/;
@@ -191,14 +199,37 @@ export function validateCreateOrderRequest(body: unknown): CreateOrderRequest {
   if (!REQUESTED_TIME_RE.test(reqText)) {
     throw new OrderRequestError("requested_text must be a time HH:MM (24-hour, minute precision)");
   }
+  // fulfillment_fields bounds (2026-12-24 audit): entry count and key
+  // length were unbounded, so one order could store close to the body
+  // cap in arbitrary keys; arrays are rejected too (typeof [] is
+  // "object"). The stored object is rebuilt from validated entries —
+  // never the raw request object cast through.
+  let fulfillmentFields: Record<string, string> | undefined;
   if (b.fulfillment_fields !== undefined) {
-    if (typeof b.fulfillment_fields !== "object" || b.fulfillment_fields === null) {
+    if (
+      typeof b.fulfillment_fields !== "object" ||
+      b.fulfillment_fields === null ||
+      Array.isArray(b.fulfillment_fields)
+    ) {
       throw new OrderRequestError("fulfillment_fields must be an object");
     }
-    for (const [k, v] of Object.entries(b.fulfillment_fields as Record<string, unknown>)) {
+    const entries = Object.entries(b.fulfillment_fields as Record<string, unknown>);
+    if (entries.length > MAX_FULFILLMENT_FIELDS) {
+      throw new OrderRequestError(
+        `fulfillment_fields must have at most ${MAX_FULFILLMENT_FIELDS} entries`,
+      );
+    }
+    fulfillmentFields = {};
+    for (const [k, v] of entries) {
+      if (k.length === 0 || k.length > MAX_FULFILLMENT_KEY_LEN) {
+        throw new OrderRequestError(
+          `fulfillment_fields keys must be 1..${MAX_FULFILLMENT_KEY_LEN} chars`,
+        );
+      }
       if (typeof v !== "string" || v.length > MAX_TEXT_LEN) {
         throw new OrderRequestError(`fulfillment_fields.${k} must be a string up to ${MAX_TEXT_LEN} chars`);
       }
+      fulfillmentFields[k] = v;
     }
   }
   if (b.note !== undefined) {
@@ -206,7 +237,17 @@ export function validateCreateOrderRequest(body: unknown): CreateOrderRequest {
       throw new OrderRequestError(`note must be a string up to ${MAX_NOTE_LEN} chars`);
     }
   }
-  return b as unknown as CreateOrderRequest;
+  if (
+    b.turnstileToken !== undefined &&
+    (typeof b.turnstileToken !== "string" || b.turnstileToken.length > MAX_TURNSTILE_TOKEN_LEN)
+  ) {
+    throw new OrderRequestError(
+      `turnstileToken must be a string up to ${MAX_TURNSTILE_TOKEN_LEN} chars`,
+    );
+  }
+  const req = b as unknown as CreateOrderRequest;
+  if (fulfillmentFields !== undefined) req.fulfillment_fields = fulfillmentFields;
+  return req;
 }
 
 // --- Idempotency (DESIGN.md §6.2) ----------------------------------------

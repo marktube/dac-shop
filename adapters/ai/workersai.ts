@@ -40,6 +40,10 @@ export const AI_CONSUMER_TIMEOUT_MS = 60_000;
 export const AI_CONSUMER_MAX_RETRIES = 2;
 /** Backoff before the consumer's 1st and 2nd retry. */
 export const AI_CONSUMER_BACKOFF_MS = [1_000, 3_000];
+/** Output cap per generation (2026-12-24 audit): stored answers are
+ *  truncated to 4,000 chars, so generating beyond ~1,024 tokens only
+ *  burns quota. Applied to primary and fallback alike. */
+export const AI_MAX_TOKENS = 1_024;
 
 /** Structural type of the Workers AI binding (`env.AI`). The repo has
  *  no @cloudflare/workers-types, so the binding is typed by the shape
@@ -151,6 +155,7 @@ export class WorkersAiProvider implements AiProvider {
         { role: "system", content: system },
         { role: "user", content: question },
       ],
+      max_tokens: AI_MAX_TOKENS,
     };
     try {
       const raw = await this.binding.run(this.primaryModel, inputs, { signal });

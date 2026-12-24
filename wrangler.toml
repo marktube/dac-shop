@@ -9,6 +9,18 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Alternate hostnames OFF (2026-12-24 audit, finding 55): the shop is
+# served only on its custom domain (bound in the Cloudflare dashboard:
+# Workers -> this Worker -> Settings -> Domains & Routes; the wizard's
+# smoke check and docs/ONBOARDING.md are custom-domain-only). Leaving
+# workers.dev / preview URLs enabled would serve the same handlers
+# outside any Access/WAF/rate-limit rules attached to the custom
+# domain. Fresh installs inherit this via the scaffold — bind the
+# custom domain before expecting the shop to answer; only flip
+# workers_dev back to true temporarily for first-deploy debugging.
+workers_dev = false
+preview_urls = false
+
 # D1 database (schema: migrations/0001_schema.sql).
 # database_id is the real id from the M0 first deploy (2026-12-01),
 # created via the Cloudflare REST API; see docs/m0-spike.md.

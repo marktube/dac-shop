@@ -22,8 +22,11 @@ const ENV: AdminEnv = {
 async function loginOwner(db: ReturnType<typeof liveDb>): Promise<{ cookie: string; csrf: string }> {
   const req = new Request("https://shop.test/admin/login", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ passphrase: PASSPHRASE }),
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+    },
+    body: new URLSearchParams({ passphrase: PASSPHRASE, _csrf: "test-form-csrf-token-0123456789abcdef" }),
   });
   const res = await handleAdminRequest(req, db, ENV, { now: () => NOW, limiter: new RateLimiter() });
   const cookie = res.headers.get("set-cookie") ?? "";

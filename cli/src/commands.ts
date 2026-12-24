@@ -5,7 +5,17 @@
 // restores a backup file's settings/products rows). Nothing here
 // deletes orders — rollback never drops order history.
 
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 import { CfClient } from "./cf.ts";
 import { splitSqlStatements } from "./sql.ts";
@@ -17,6 +27,10 @@ export interface CommandOptions {
   runner: Runner;
   projectDir: string;
   statePath: string;
+  /** API token for this run (upgrade passes it to wrangler deploy so
+   *  the deploy uses the same account as the migrations — 2026-12-24
+   *  audit, finding 54). Never written to a file. */
+  token?: string;
   out?: (line: string) => void;
 }
 
@@ -24,11 +38,23 @@ function outOf(opts: CommandOptions): (line: string) => void {
   return opts.out ?? ((line: string): void => console.log(line));
 }
 
+/** Prints the exact target a destructive command is about to touch
+ *  (2026-12-24 audit, finding 41): the identifiers come from the
+ *  state file, which may have arrived with a shared project folder,
+ *  so the operator sees account / Worker / D1 before anything runs. */
+function printTarget(out: (line: string) => void, state: WizardState, action: string): void {
+  out(
+    `目标（来自状态文件，请确认是你的店）：账号 ${state.accountId || "(未记录)"}，` +
+      `Worker ${state.workerName}，D1 ${state.databaseId || "(未记录)"}，域名 ${state.domain || "(未记录)"} —— 即将${action}。`,
+  );
+}
+
 /** Applies migrations the state file has not recorded yet, then
  *  redeploys. Returns the list of newly applied migration files. */
 export async function runUpgrade(opts: CommandOptions): Promise<string[]> {
   const out = outOf(opts);
   const state = loadState(opts.statePath);
+  printTarget(out, state, "补迁移并重新部署 Worker");
   // Best effort: pull the latest code first (a non-git dir just skips it).
   const pulled = await opts.runner.run("git", ["pull", "--ff-only"], { cwd: opts.projectDir });
   if (pulled.code !== 0) {
@@ -49,7 +75,13 @@ export async function runUpgrade(opts: CommandOptions): Promise<string[]> {
   }
   saveState(opts.statePath, state);
   if (applied.length === 0) out("没有新迁移。");
-  const deployed = await opts.runner.run("npx", ["wrangler", "deploy"], { cwd: opts.projectDir });
+  // Bind the deploy to the same token + account as the migrations
+  // above (2026-12-24 audit, finding 54), like the wizard's deploy
+  // step — never wrangler's ambient stored login, which may be a
+  // different account.
+  const env: Record<string, string> = { CLOUDFLARE_ACCOUNT_ID: state.accountId };
+  if (opts.token) env.CLOUDFLARE_API_TOKEN = opts.token;
+  const deployed = await opts.runner.run("npx", ["wrangler", "deploy"], { cwd: opts.projectDir, env });
   if (deployed.code !== 0) throw new Error(`wrangler deploy 失败（exit ${deployed.code}）`);
   out("Worker 已重新部署。");
   return applied;
@@ -62,6 +94,46 @@ export interface BackupData {
   settings: { key: string; value: string }[];
   products: Record<string, unknown>[];
   orders: Record<string, unknown>[];
+}
+
+/** Writes the backup JSON owner-only (2026-12-24 audit, finding 40).
+ *  The dump contains customer order PII, so the 0600 intent must hold
+ *  for the file actually written: a pre-existing symlink is refused
+ *  outright, a pre-existing regular file (the operator's own previous
+ *  backup) is unlinked first, and the new file is created with
+ *  O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW + fchmod 0600 — writeFileSync's
+ *  mode alone applies only on creation and follows symlinks. */
+export function writeBackupFile(filePath: string, content: string): void {
+  let existing: ReturnType<typeof lstatSync> | undefined;
+  try {
+    existing = lstatSync(filePath);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  if (existing) {
+    if (existing.isSymbolicLink() || !existing.isFile()) {
+      throw new Error(
+        `备份目标 ${filePath} 已存在且不是普通文件（可能是符号链接）——拒绝写入，请换一个路径。`,
+      );
+    }
+    unlinkSync(filePath);
+  }
+  const flags =
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+  let fd: number;
+  try {
+    fd = openSync(filePath, flags, 0o600);
+  } catch (e) {
+    throw new Error(
+      `无法安全地创建备份文件 ${filePath}（${(e as Error).message}）——请换一个不存在的路径重试。`,
+    );
+  }
+  try {
+    fchmodSync(fd, 0o600);
+    writeSync(fd, content);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Dumps settings + products + orders to a local JSON file. */
@@ -82,7 +154,7 @@ export async function runBackup(opts: CommandOptions, filePath: string): Promise
     products: await query("SELECT * FROM products"),
     orders: await query("SELECT * FROM orders"),
   };
-  writeFileSync(filePath, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
+  writeBackupFile(filePath, JSON.stringify(data, null, 2) + "\n");
   out(
     `备份已写到 ${filePath}（settings ${data.settings.length} 条，products ${data.products.length} 条，orders ${data.orders.length} 条）。`,
   );
@@ -97,6 +169,7 @@ export async function runRollback(
 ): Promise<{ script: string; versionId: string; number: number }> {
   const out = outOf(opts);
   const state = loadState(opts.statePath);
+  printTarget(out, state, "回滚 Worker 版本");
   const versions = await opts.cf.listWorkerVersions(state.workerName);
   if (versions.length < 2 && !versionId) {
     throw new Error("只有一个已部署版本，没有可回滚的上一个版本。");
@@ -185,6 +258,7 @@ export function validateBackup(raw: unknown): BackupData {
 export async function runRestoreBackup(opts: CommandOptions, filePath: string): Promise<void> {
   const out = outOf(opts);
   const state = loadState(opts.statePath);
+  printTarget(out, state, "把备份恢复进 D1（settings/products 覆盖，orders 只增不删）");
   const data = validateBackup(JSON.parse(readFileSync(filePath, "utf8")) as unknown);
   const q = (v: string): string => `'${v.replace(/'/g, "''")}'`;
   for (const s of data.settings) {

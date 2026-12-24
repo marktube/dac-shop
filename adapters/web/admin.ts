@@ -8,10 +8,13 @@
 // staff codes or status page). Each role
 // has its own area: /admin, /staff, /manager; a session visiting another
 // role's HTML area is redirected to its own home (§9.3).
-// Login is a form POST (no CSRF token yet — there is no authenticated
-// state to protect — but it is rate-limited per IP). Every other POST
-// requires the CSRF token derived from the session (header
-// x-csrf-token, or _csrf in a JSON body). The owner passphrase itself is
+// Login/join are form POSTs guarded by a double-submit CSRF token
+// (2026-12-24 audit: a cross-site post could otherwise overwrite a
+// live session cookie with a lower-privilege one) and rate-limited
+// per IP. Logout is POST-only with the session CSRF token. Every
+// other POST requires the CSRF token derived from the session
+// (header x-csrf-token, or _csrf in a JSON body / form field). The
+// owner passphrase itself is
 // never stored: only its salted hash lives in Worker Secrets (see
 // scripts/gen-admin-passphrase.mjs).
 
@@ -25,6 +28,7 @@ import { MenuError, validateProduct, type MenuOptionGroup, type MenuProduct } fr
 import { hashToken } from "../../core/identity.ts";
 import {
   ADMIN_COOKIE_NAME,
+  FORM_CSRF_COOKIE_NAME,
   JOIN_TTL_MS,
   RateLimiter,
   SESSION_TTL_MS,
@@ -32,10 +36,13 @@ import {
   clientIp,
   clearAdminSessionCookie,
   deriveCsrfToken,
+  formCsrfCookie,
+  generateFormCsrfToken,
   generateSessionToken,
   hashSessionToken,
   parseCookies,
   verifyCsrfToken,
+  verifyFormCsrf,
   verifyPassphrase,
 } from "./auth.ts";
 import {
@@ -93,17 +100,46 @@ export interface AdminOptions {
   /** Injectable rate limiter (tests pass a fresh one; production uses a
    *  module-level instance so the counters survive across requests). */
   limiter?: RateLimiter | undefined;
+  /** Injectable upload quota (tests pass a fresh one; production
+   *  uses a module-level instance). 2026-12-24 audit. */
+  uploadLimiter?: RateLimiter | undefined;
 }
 
 const defaultLimiter = new RateLimiter();
+/** Upload quota (2026-12-24 audit): 30 uploads/hour per session
+ *  across image + HTML, so a manager session cannot accumulate
+ *  unbounded R2 objects. Per-isolate memory like the login limiter
+ *  (best effort — see RateLimiter); attempts count, not just
+ *  successes, so rejected oversize/type probes are bounded too. */
+const defaultUploadLimiter = new RateLimiter(30, 60 * 60 * 1000);
 const MAX_BODY_BYTES = 1_000_000;
+/** Login/join/logout forms carry only a credential + CSRF token. */
+const MAX_FORM_BYTES = 16_384;
+/** Multipart cap: the 5 MB file limit plus form overhead. */
+const MAX_UPLOAD_BYTES = Math.max(IMAGE_UPLOAD_MAX_BYTES, HTML_UPLOAD_MAX_BYTES) + 65_536;
 const ADMIN_PAGE_LIMIT = 50;
 const STAFF_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Admin response hardening (2026-12-24 audit): admin HTML/JSON
+ *  carries customer data and the CSRF token, so it must never be
+ *  stored by a browser/shared cache (no-store) nor framed by
+ *  another page (frame-ancestors / X-Frame-Options). Applied
+ *  centrally here so every admin/staff/manager HTML and API JSON
+ *  response — and admin redirects — carries them. */
+const ADMIN_SECURITY_HEADERS: Record<string, string> = {
+  "cache-control": "no-store",
+  "x-frame-options": "DENY",
+  "content-security-policy": "frame-ancestors 'none'",
+};
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...ADMIN_SECURITY_HEADERS,
+      ...extraHeaders,
+    },
   });
 }
 
@@ -113,27 +149,121 @@ function htmlResponse(html: string, status = 200, extraHeaders: Record<string, s
     headers: {
       "content-type": "text/html; charset=utf-8",
       "referrer-policy": "no-referrer",
+      ...ADMIN_SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
 }
 
 function redirect(location: string, extraHeaders: Record<string, string> = {}): Response {
-  return new Response(null, { status: 302, headers: { location, ...extraHeaders } });
+  return new Response(null, {
+    status: 302,
+    headers: { location, ...ADMIN_SECURITY_HEADERS, ...extraHeaders },
+  });
 }
 
 function errorJson(code: string, message: string, status: number): Response {
   return jsonResponse({ error: code, message }, status);
 }
 
-async function readJsonBody(request: Request): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) throw new Error("Request body is too large");
+/** Bounded body read (2026-12-24 audit): reject on a declared
+ *  Content-Length over the cap before reading anything, then
+ *  stream with a hard byte cap and abort as soon as it is
+ *  exceeded — bodies are never fully buffered past the limit
+ *  before being checked. Throws Error("Request body is too
+ *  large") on overflow. */
+async function readBodyBounded(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer>> {
+  const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Request body is too large");
+  }
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    return JSON.parse(text) as unknown;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        // Stop reading here: memory stays bounded by the cap and
+        // the runtime discards the rest of the unread body.
+        throw new Error("Request body is too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+/** Bounded form read (2026-12-24 audit): cap the raw bytes first,
+ *  only then hand them to the platform form parser. */
+async function readFormBounded(request: Request, maxBytes: number): Promise<FormData> {
+  const bytes = await readBodyBounded(request, maxBytes);
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  return new Request(request.url, { method: "POST", headers, body: bytes }).formData();
+}
+
+async function readJsonBody(request: Request): Promise<unknown> {
+  const bytes = await readBodyBounded(request, MAX_BODY_BYTES);
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
   } catch {
     throw new Error("Request body is not valid JSON");
   }
+}
+
+/** Login page with a fresh double-submit token (2026-12-24 audit):
+ *  the hidden field and the __Host-form_csrf cookie are issued
+ *  together on every render, including error re-renders, so a
+ *  retry always carries a matching pair. */
+function loginPage(
+  config: ShopConfig,
+  opts: { configured: boolean; error?: string },
+  status = 200,
+): Response {
+  const csrfToken = generateFormCsrfToken();
+  return htmlResponse(renderAdminLogin(config, { ...opts, csrfToken }), status, {
+    "set-cookie": formCsrfCookie(csrfToken),
+  });
+}
+
+/** Join page, same double-submit issuance as loginPage. */
+function joinPage(
+  config: ShopConfig,
+  role: "staff" | "manager",
+  error?: string,
+  status = 200,
+): Response {
+  const csrfToken = generateFormCsrfToken();
+  const render = role === "manager" ? renderManagerJoin : renderStaffJoin;
+  return htmlResponse(render(config, { error, csrfToken }), status, {
+    "set-cookie": formCsrfCookie(csrfToken),
+  });
+}
+
+/** Double-submit check for a login/join POST (2026-12-24 audit). */
+function formCsrfOk(request: Request, form: FormData): boolean {
+  const cookies = parseCookies(request.headers.get("cookie"));
+  return verifyFormCsrf(cookies[FORM_CSRF_COOKIE_NAME], String(form.get("_csrf") ?? ""));
+}
+
+/** Per-session upload quota (2026-12-24 audit): one shared counter
+ *  across image + HTML uploads, keyed by the session token hash so
+ *  no raw token is retained in the limiter map. */
+function uploadQuotaOk(opts: AdminOptions, authed: AuthedSession, nowMs: number): boolean {
+  const limiter = opts.uploadLimiter ?? defaultUploadLimiter;
+  return limiter.hit(`upload:${hashSessionToken(authed.rawToken)}`, nowMs);
 }
 
 function generateStaffCode(): string {
@@ -228,7 +358,7 @@ export async function handleAdminRequest(
   if (method === "GET" && path === "/admin/login") {
     const authed = await resolveSession(request, db, nowMs);
     if (authed) return redirect(homeFor(authed.session.role));
-    return htmlResponse(renderAdminLogin(config, { configured: isConfigured(env) }));
+    return loginPage(config, { configured: isConfigured(env) });
   }
   if (method === "POST" && path === "/admin/login") {
     return handleLogin(request, db, env, limiter, config, nowMs);
@@ -236,7 +366,7 @@ export async function handleAdminRequest(
   // Staff join lives at /staff/join. The old /admin/staff/join URL (given
   // to the owner before the move) redirects there so it does not break.
   if (method === "GET" && path === "/staff/join") {
-    return htmlResponse(renderStaffJoin(config, {}));
+    return joinPage(config, "staff");
   }
   if (method === "POST" && path === "/staff/join") {
     return handleJoin(request, db, limiter, config, nowMs, "staff");
@@ -247,7 +377,7 @@ export async function handleAdminRequest(
   // Manager join lives at /manager/join — same join-code flow as
   // staff, but the code grants the manager role (menu only).
   if (method === "GET" && path === "/manager/join") {
-    return htmlResponse(renderManagerJoin(config, {}));
+    return joinPage(config, "manager");
   }
   if (method === "POST" && path === "/manager/join") {
     return handleJoin(request, db, limiter, config, nowMs, "manager");
@@ -277,17 +407,40 @@ export async function handleAdminRequest(
     return { session, rawToken: authed.rawToken };
   };
 
-  if (method === "GET" && path === "/admin/logout") {
+  // Logout (2026-12-24 audit): POST-only with the session CSRF
+  // token (x-csrf-token header or _csrf form field). A GET — e.g. a
+  // cross-site top-level navigation, which still carries the
+  // SameSite=Lax cookie — must never revoke the session.
+  const logoutTarget =
+    path === "/admin/logout"
+      ? "/admin/login"
+      : path === "/staff/logout"
+        ? "/staff/join"
+        : path === "/manager/logout"
+          ? "/manager/join"
+          : null;
+  if (logoutTarget !== null) {
+    if (method !== "POST") {
+      return htmlResponse(renderErrorPage(config, 405, "退出登录需要 POST 请求"), 405, {
+        allow: "POST",
+      });
+    }
+    let token = request.headers.get("x-csrf-token") ?? "";
+    if (!token) {
+      try {
+        const form = await readFormBounded(request, MAX_FORM_BYTES);
+        token = String(form.get("_csrf") ?? "");
+      } catch {
+        token = "";
+      }
+    }
+    if (!verifyCsrfToken(authed.rawToken, token)) {
+      return htmlResponse(renderErrorPage(config, 403, "CSRF 校验失败，请刷新页面重试"), 403);
+    }
+    // Recheck after the body wait (2026-12-24 audit), as elsewhere.
+    if (!(await recheckSession())) return redirect(logoutTarget);
     await db.revokeSession(hashSessionToken(authed.rawToken));
-    return redirect("/admin/login", { "set-cookie": clearAdminSessionCookie() });
-  }
-  if (method === "GET" && path === "/staff/logout") {
-    await db.revokeSession(hashSessionToken(authed.rawToken));
-    return redirect("/staff/join", { "set-cookie": clearAdminSessionCookie() });
-  }
-  if (method === "GET" && path === "/manager/logout") {
-    await db.revokeSession(hashSessionToken(authed.rawToken));
-    return redirect("/manager/join", { "set-cookie": clearAdminSessionCookie() });
+    return redirect(logoutTarget, { "set-cookie": clearAdminSessionCookie() });
   }
 
   // Each role has its own HTML area: a session visiting another role's
@@ -440,6 +593,9 @@ export async function handleAdminRequest(
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
       }
+      if (!uploadQuotaOk(opts, authed, nowMs)) {
+        return errorJson("UPLOAD_RATE_LIMITED", "上传太频繁了，请一小时后再试", 429);
+      }
       return await handleImageUpload(request, env, async () => (await recheckSession()) !== null);
     }
 
@@ -455,6 +611,9 @@ export async function handleAdminRequest(
       const headerToken = request.headers.get("x-csrf-token") ?? "";
       if (!verifyCsrfToken(authed.rawToken, headerToken)) {
         return errorJson("INVALID_CSRF", "CSRF 校验失败，请刷新页面重试", 403);
+      }
+      if (!uploadQuotaOk(opts, authed, nowMs)) {
+        return errorJson("UPLOAD_RATE_LIMITED", "上传太频繁了，请一小时后再试", 429);
       }
       return await handleHtmlUpload(request, env, async () => (await recheckSession()) !== null);
     }
@@ -560,15 +719,12 @@ async function handleLogin(
   nowMs: number,
 ): Promise<Response> {
   if (!isConfigured(env)) {
-    return htmlResponse(renderAdminLogin(config, { configured: false }), 503);
+    return loginPage(config, { configured: false }, 503);
   }
   const ip = clientIp(request);
   const key = `login:${ip}`;
   if (limiter.isBlocked(key, nowMs)) {
-    return htmlResponse(
-      renderAdminLogin(config, { configured: true, error: "尝试太多次了，请 15 分钟后再试" }),
-      429,
-    );
+    return loginPage(config, { configured: true, error: "尝试太多次了，请 15 分钟后再试" }, 429);
   }
   // Passphrase generation read before the body wait (2026-12-24
   // audit): the session insert below is conditional on this value,
@@ -578,14 +734,21 @@ async function handleLogin(
   const generation = (await db.getSetting("admin.passphrase_generation")) ?? "0";
   let passphrase = "";
   try {
-    const form = await request.formData();
+    // Bounded read before parsing (2026-12-24 audit).
+    const form = await readFormBounded(request, MAX_FORM_BYTES);
+    // Double-submit CSRF (2026-12-24 audit): a cross-site post has
+    // no matching cookie/field pair. Not counted as a login
+    // failure — it never reached credential verification.
+    if (!formCsrfOk(request, form)) {
+      return loginPage(config, { configured: true, error: "页面已过期，请重新提交" }, 403);
+    }
     passphrase = String(form.get("passphrase") ?? "");
   } catch {
-    return htmlResponse(renderAdminLogin(config, { configured: true, error: "提交失败，请重试" }), 400);
+    return loginPage(config, { configured: true, error: "提交失败，请重试" }, 400);
   }
   if (!verifyPassphrase(passphrase, env.passphraseSalt as string, env.passphraseHash as string)) {
     limiter.recordFailure(key, nowMs);
-    return htmlResponse(renderAdminLogin(config, { configured: true, error: "口令不正确" }), 401);
+    return loginPage(config, { configured: true, error: "口令不正确" }, 401);
   }
   const token = generateSessionToken();
   const created = await db.createOwnerSessionIfGeneration(
@@ -599,10 +762,7 @@ async function handleLogin(
     generation,
   );
   if (!created) {
-    return htmlResponse(
-      renderAdminLogin(config, { configured: true, error: "口令已轮换，请用新口令重新登录" }),
-      401,
-    );
+    return loginPage(config, { configured: true, error: "口令已轮换，请用新口令重新登录" }, 401);
   }
   limiter.reset(key);
   return redirect("/admin", {
@@ -622,21 +782,27 @@ async function handleJoin(
   nowMs: number,
   role: "staff" | "manager",
 ): Promise<Response> {
-  const render = role === "manager" ? renderManagerJoin : renderStaffJoin;
   const ip = clientIp(request);
   const key = `join:${ip}`;
   if (limiter.isBlocked(key, nowMs)) {
-    return htmlResponse(render(config, { error: "尝试太多次了，请 15 分钟后再试" }), 429);
+    return joinPage(config, role, "尝试太多次了，请 15 分钟后再试", 429);
   }
   let code = "";
   try {
-    const form = await request.formData();
+    // Bounded read before parsing (2026-12-24 audit).
+    const form = await readFormBounded(request, MAX_FORM_BYTES);
+    // Double-submit CSRF (2026-12-24 audit): without it a code
+    // holder's cross-site form could silently downgrade the
+    // victim's session. Not counted as a join failure.
+    if (!formCsrfOk(request, form)) {
+      return joinPage(config, role, "页面已过期，请重新提交", 403);
+    }
     code = String(form.get("code") ?? "").trim().toUpperCase();
   } catch {
-    return htmlResponse(render(config, { error: "提交失败，请重试" }), 400);
+    return joinPage(config, role, "提交失败，请重试", 400);
   }
   if (!code) {
-    return htmlResponse(render(config, { error: "请填写加入码" }), 400);
+    return joinPage(config, role, "请填写加入码", 400);
   }
   const token = generateSessionToken();
   // Atomic join (2026-12-24 audit): the session is inserted only if
@@ -652,7 +818,7 @@ async function handleJoin(
   });
   if (!joined) {
     limiter.recordFailure(key, nowMs);
-    return htmlResponse(render(config, { error: "码无效或已被新码取代，请找店主确认最新的加入码" }), 403);
+    return joinPage(config, role, "码无效或已被新码取代，请找店主确认最新的加入码", 403);
   }
   limiter.reset(key);
   return redirect(homeFor(role), {
@@ -1341,7 +1507,9 @@ async function handleHtmlUpload(
   if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "文件存储未配置", 503);
   let form: FormData;
   try {
-    form = await request.formData();
+    // Bounded read before parsing (2026-12-24 audit): cap the
+    // whole multipart body at the file limit + overhead first.
+    form = await readFormBounded(request, MAX_UPLOAD_BYTES);
   } catch {
     return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
   }
@@ -1374,7 +1542,9 @@ async function handleImageUpload(
   if (!env.assets) return errorJson("STORAGE_NOT_CONFIGURED", "图片存储未配置", 503);
   let form: FormData;
   try {
-    form = await request.formData();
+    // Bounded read before parsing (2026-12-24 audit): cap the
+    // whole multipart body at the file limit + overhead first.
+    form = await readFormBounded(request, MAX_UPLOAD_BYTES);
   } catch {
     return errorJson("INVALID_REQUEST", "无法解析上传表单", 400);
   }

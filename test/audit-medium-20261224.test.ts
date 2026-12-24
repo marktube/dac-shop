@@ -311,6 +311,7 @@ test("audit-medium: wecom text truncates under the byte limit; poison rows fail 
       currency_unit: "CNY",
       minor_unit: 100,
     }),
+    claimOutbox: async () => true,
     markOutbox: async (id: number, status: string, attempts: number) => {
       marks.push([id, status, attempts]);
     },
@@ -338,8 +339,14 @@ const ENV: AdminEnv = {
 async function loginOwner(db: MemoryShopDb): Promise<{ token: string; cookie: string; csrf: string }> {
   const form = new FormData();
   form.set("passphrase", PASSPHRASE);
+  // Double-submit pair (2026-12-24 audit).
+  form.set("_csrf", "test-form-csrf-token-0123456789abcdef");
   const res = await handleAdminRequest(
-    new Request("https://shop.test/admin/login", { method: "POST", body: form }),
+    new Request("https://shop.test/admin/login", {
+      method: "POST",
+      headers: { cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef" },
+      body: form,
+    }),
     db,
     ENV,
     { now: () => NOW },

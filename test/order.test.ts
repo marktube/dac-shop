@@ -59,7 +59,17 @@ test("pricing: base price + option delta, times quantity", () => {
     menu,
   );
   assert.equal(result.total_amount, (1300 + 200) * 2);
-  assert.deepEqual(result.lines, [{ product_id: "americano", qty: 2, unit_amount: 1500, line_total: 3000 }]);
+  // Priced lines carry the exact priced selections (2026-12-24 audit)
+  // so the stored snapshot is built from them.
+  assert.deepEqual(result.lines, [
+    {
+      product_id: "americano",
+      qty: 2,
+      unit_amount: 1500,
+      line_total: 3000,
+      options: [{ option_id: "large", group_id: "size", price_delta: 200 }],
+    },
+  ]);
 });
 
 test("pricing: sold-out product is rejected with PRODUCT_UNAVAILABLE", () => {

@@ -129,8 +129,11 @@ async function loginOwner(db: MemoryShopDb): Promise<{ cookie: string; csrf: str
     db,
     new Request("https://shop.test/admin/login", {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ passphrase: PASSPHRASE }),
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+      },
+      body: new URLSearchParams({ passphrase: PASSPHRASE, _csrf: "test-form-csrf-token-0123456789abcdef" }),
     }),
   );
   assert.equal(res.status, 302, res.text);
@@ -151,8 +154,11 @@ async function loginViaCode(
     db,
     new Request(`https://shop.test/${role}/join`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ code: String(issued.json?.code) }),
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: "__Host-form_csrf=test-form-csrf-token-0123456789abcdef",
+      },
+      body: new URLSearchParams({ code: String(issued.json?.code), _csrf: "test-form-csrf-token-0123456789abcdef" }),
     }),
   );
   assert.equal(joined.status, 302, joined.text);

@@ -28,6 +28,11 @@ export interface D1Database {
   name: string;
 }
 
+/** Encodes one API path segment (2026-12-24 audit, finding 41):
+ *  identifiers come from the state file, so a crafted value must
+ *  never be able to traverse to another API path. */
+const seg = (v: string): string => encodeURIComponent(v);
+
 export interface WorkerVersion {
   id: string;
   number: number;
@@ -80,11 +85,11 @@ export class CfClient {
   }
 
   async listD1Databases(): Promise<D1Database[]> {
-    return this.call<D1Database[]>(`/accounts/${this.accountId}/d1/database`, { method: "GET" });
+    return this.call<D1Database[]>(`/accounts/${seg(this.accountId)}/d1/database`, { method: "GET" });
   }
 
   async createD1Database(name: string): Promise<D1Database> {
-    return this.call<D1Database>(`/accounts/${this.accountId}/d1/database`, {
+    return this.call<D1Database>(`/accounts/${seg(this.accountId)}/d1/database`, {
       method: "POST",
       body: JSON.stringify({ name }),
     });
@@ -93,34 +98,34 @@ export class CfClient {
   /** Runs one D1 statement (the query API takes one statement per
    *  call — the wizard splits migration/seed files first). */
   async d1Query(databaseId: string, sql: string): Promise<unknown> {
-    return this.call<unknown>(`/accounts/${this.accountId}/d1/database/${databaseId}/query`, {
+    return this.call<unknown>(`/accounts/${seg(this.accountId)}/d1/database/${seg(databaseId)}/query`, {
       method: "POST",
       body: JSON.stringify({ sql }),
     });
   }
 
   async listR2Buckets(): Promise<{ name: string }[]> {
-    return this.call<{ name: string }[]>(`/accounts/${this.accountId}/r2/buckets`, {
+    return this.call<{ name: string }[]>(`/accounts/${seg(this.accountId)}/r2/buckets`, {
       method: "GET",
     });
   }
 
   async createR2Bucket(name: string): Promise<{ name: string }> {
-    return this.call<{ name: string }>(`/accounts/${this.accountId}/r2/buckets/${name}`, {
+    return this.call<{ name: string }>(`/accounts/${seg(this.accountId)}/r2/buckets/${seg(name)}`, {
       method: "PUT",
     });
   }
 
   async listQueues(): Promise<{ queue_id: string; queue_name: string }[]> {
     return this.call<{ queue_id: string; queue_name: string }[]>(
-      `/accounts/${this.accountId}/queues`,
+      `/accounts/${seg(this.accountId)}/queues`,
       { method: "GET" },
     );
   }
 
   async createQueue(queueName: string): Promise<{ queue_id: string; queue_name: string }> {
     return this.call<{ queue_id: string; queue_name: string }>(
-      `/accounts/${this.accountId}/queues`,
+      `/accounts/${seg(this.accountId)}/queues`,
       { method: "POST", body: JSON.stringify({ queue_name: queueName }) },
     );
   }
@@ -128,7 +133,7 @@ export class CfClient {
   /** Sets a Worker secret by NAME. The value travels only in this
    *  request body and is never logged. */
   async setWorkerSecret(scriptName: string, name: string, text: string): Promise<void> {
-    await this.call(`/accounts/${this.accountId}/workers/scripts/${scriptName}/secrets`, {
+    await this.call(`/accounts/${seg(this.accountId)}/workers/scripts/${seg(scriptName)}/secrets`, {
       method: "PUT",
       body: JSON.stringify({ name, text, type: "secret_text" }),
     });
@@ -138,7 +143,7 @@ export class CfClient {
    *  here, and the wizard never asks for them. */
   async listWorkerSecrets(scriptName: string): Promise<string[]> {
     const rows = await this.call<{ name: string; type: string }[]>(
-      `/accounts/${this.accountId}/workers/scripts/${scriptName}/secrets`,
+      `/accounts/${seg(this.accountId)}/workers/scripts/${seg(scriptName)}/secrets`,
       { method: "GET" },
     );
     return rows.map((r) => r.name);
@@ -148,7 +153,7 @@ export class CfClient {
   async workerExists(scriptName: string): Promise<boolean> {
     try {
       await this.call(
-        `/accounts/${this.accountId}/workers/scripts/${scriptName}`,
+        `/accounts/${seg(this.accountId)}/workers/scripts/${seg(scriptName)}`,
         { method: "GET" },
       );
       return true;
@@ -160,7 +165,7 @@ export class CfClient {
 
   async listWorkerVersions(scriptName: string): Promise<WorkerVersion[]> {
     return this.call<WorkerVersion[]>(
-      `/accounts/${this.accountId}/workers/scripts/${scriptName}/versions`,
+      `/accounts/${seg(this.accountId)}/workers/scripts/${seg(scriptName)}/versions`,
       { method: "GET" },
     );
   }
@@ -168,7 +173,7 @@ export class CfClient {
   /** Rolls a Worker back to an earlier version by creating a new
    *  deployment that points at it. */
   async deployWorkerVersion(scriptName: string, versionId: string): Promise<void> {
-    await this.call(`/accounts/${this.accountId}/workers/scripts/${scriptName}/deployments`, {
+    await this.call(`/accounts/${seg(this.accountId)}/workers/scripts/${seg(scriptName)}/deployments`, {
       method: "POST",
       body: JSON.stringify({ version_id: versionId }),
     });

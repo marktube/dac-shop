@@ -30,6 +30,7 @@ import {
 } from "./index.ts";
 import {
   DbConflictError,
+  DbLimitError,
   LOOKUP_TOKEN_TTL_MS,
   shopDateString,
   type OrderInput,
@@ -39,7 +40,8 @@ import {
   type ProductRow,
   type ShopDb,
 } from "./db.ts";
-import { loadShopConfig, type ShopConfig } from "./config.ts";
+import { isWithinOpeningHours, loadShopConfig, type ShopConfig } from "./config.ts";
+import { clientIp } from "./auth.ts";
 import { parseLang } from "./i18n.ts";
 import {
   displayProducts,
@@ -53,6 +55,7 @@ import {
 } from "./render.ts";
 import { handleAssetRequest, type R2BucketLike } from "./assets.ts";
 import {
+  MAX_TURNSTILE_TOKEN_LEN,
   TurnstileUnavailableError,
   verifyTurnstileToken,
 } from "./turnstile.ts";
@@ -71,7 +74,50 @@ export interface HandlerOptions {
   /** Turnstile verifier override (tests inject a stub so no network
    *  call happens; production uses the real siteverify call). */
   turnstileVerify?: ((token: string) => Promise<boolean>) | undefined;
+  /** Per-IP order-submission limiter override (tests inject a fresh
+   *  one; production uses the module-level limiter). */
+  orderLimiter?: OrderRateLimiter | undefined;
 }
+
+/** Per-IP cap on POST /api/orders attempts (2026-12-24 audit): bounds
+ *  how often one client can make the Worker read a body and call
+ *  Turnstile siteverify. Generous for a real shop (shared NATs
+ *  included); the peak limits still govern accepted orders. */
+export const ORDER_RATE_LIMIT_MAX = 60;
+export const ORDER_RATE_LIMIT_WINDOW_MS = 60_000;
+
+/** Best-effort per-IP request counter (per-isolate memory, same
+ *  pattern as the WeChat callback limiter). Expired entries are swept
+ *  once the map grows, so distinct IPs cannot grow it without bound. */
+export class OrderRateLimiter {
+  private readonly hits = new Map<string, { count: number; windowStart: number }>();
+  private readonly max: number;
+  private readonly windowMs: number;
+
+  constructor(max: number = ORDER_RATE_LIMIT_MAX, windowMs: number = ORDER_RATE_LIMIT_WINDOW_MS) {
+    this.max = max;
+    this.windowMs = windowMs;
+  }
+
+  /** True when this request is within the allowance (and counted). */
+  allow(key: string, nowMs: number): boolean {
+    if (this.hits.size > 1024) {
+      for (const [k, v] of this.hits) {
+        if (nowMs - v.windowStart >= this.windowMs) this.hits.delete(k);
+      }
+    }
+    const entry = this.hits.get(key);
+    if (!entry || nowMs - entry.windowStart >= this.windowMs) {
+      this.hits.set(key, { count: 1, windowStart: nowMs });
+      return true;
+    }
+    if (entry.count >= this.max) return false;
+    entry.count += 1;
+    return true;
+  }
+}
+
+const defaultOrderLimiter = new OrderRateLimiter();
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -141,9 +187,41 @@ function buildMenuIndex(rows: readonly ProductRow[]): MenuIndex {
 }
 
 async function readJsonBody(request: Request): Promise<unknown> {
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) {
+  // Body size is enforced while reading, not after buffering the
+  // whole body (2026-12-24 audit): an oversized Content-Length is
+  // refused up front, and the stream is cancelled as soon as the
+  // byte cap is crossed.
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
     throw new OrderRequestError("Request body is too large");
+  }
+  let text: string;
+  if (request.body) {
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new OrderRequestError("Request body is too large");
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    text = new TextDecoder().decode(bytes);
+  } else {
+    text = await request.text();
+    if (text.length > MAX_BODY_BYTES) {
+      throw new OrderRequestError("Request body is too large");
+    }
   }
   try {
     return JSON.parse(text) as unknown;
@@ -208,11 +286,15 @@ function orderPublicJson(order: OrderRow, extra: Record<string, unknown> = {}): 
 async function handleCreateOrder(
   request: Request,
   db: ShopDb,
-  config: ShopConfig,
-  menu: MenuIndex,
-  nowMs: number,
   opts: HandlerOptions = {},
 ): Promise<Response> {
+  // Per-IP rate limit before the body is read or Turnstile siteverify
+  // is called (2026-12-24 audit): one client cannot flood either.
+  const limiter = opts.orderLimiter ?? defaultOrderLimiter;
+  const startedMs = opts.now ? opts.now() : Date.now();
+  if (!limiter.allow(clientIp(request), startedMs)) {
+    return errorJson("RATE_LIMITED", "下单太频繁了，稍后再试", 429);
+  }
   let body: unknown;
   try {
     body = await readJsonBody(request);
@@ -236,6 +318,9 @@ async function handleCreateOrder(
   if (typeof turnstileToken !== "string" || turnstileToken.length === 0) {
     return errorJson("TURNSTILE_REQUIRED", "请完成人机验证。", 400);
   }
+  if (turnstileToken.length > MAX_TURNSTILE_TOKEN_LEN) {
+    return errorJson("TURNSTILE_FAILED", "人机验证未通过，请重试。", 400);
+  }
   if (!opts.turnstileSecret) {
     return errorJson("TURNSTILE_UNAVAILABLE", "人机验证服务未配置，请稍后再试。", 500);
   }
@@ -253,6 +338,14 @@ async function handleCreateOrder(
   if (!verified) {
     return errorJson("TURNSTILE_FAILED", "人机验证未通过，请重试。", 400);
   }
+  // Config + menu are loaded only now — after the body arrived and
+  // Turnstile passed (2026-12-24 audit): pricing, the pause switch
+  // and opening hours are judged against fresh rows, not a snapshot
+  // taken before an attacker-controlled body delay. The clock is
+  // re-read for the same reason.
+  const nowMs = opts.now ? opts.now() : Date.now();
+  const config = await loadShopConfig(db);
+  const menu = buildMenuIndex(await db.listListedProducts());
   if (!config.fulfillmentModes.includes(req.fulfillment_mode)) {
     return errorJson(
       "INVALID_FULFILLMENT_MODE",
@@ -298,6 +391,21 @@ async function handleCreateOrder(
     return errorJson("SHOP_PAUSED", "本店暂停接单，稍后再试", 429);
   }
 
+  // Opening hours (2026-12-24 audit): enforced only when the owner
+  // opted in (shop.enforce_opening_hours = "1", seeded for new
+  // installs); unset keeps the old accept-any-hour behaviour, and
+  // unparseable hours fail open inside isWithinOpeningHours.
+  if (
+    config.enforceOpeningHours &&
+    !isWithinOpeningHours(config.openingHours, config.timezone, nowMs)
+  ) {
+    return errorJson(
+      "SHOP_CLOSED",
+      `不在营业时间内（${config.openingHours}），请在营业时间内下单`,
+      429,
+    );
+  }
+
   // Peak limiting (§6.3): unset limits mean no limiting.
   const openOrders = await db.countOpenOrders();
   const ordersLastMinute = await db.countOrdersSince(nowMs - 60_000);
@@ -317,13 +425,16 @@ async function handleCreateOrder(
     if (!pricedLine) throw new Error("priced line missing");
     const lookup = menu.optionLookup[line.product_id] ?? {};
     const options: OrderItemInput["options"] = {};
-    for (const opt of resolveLineOptions(line, lookup)) {
+    // The snapshot is built from the exact selections priceOrder
+    // priced (2026-12-24 audit), keyed by group id — what the kitchen
+    // sees is what was charged, with no re-resolution in between.
+    for (const opt of pricedLine.options) {
       const found = lookup[opt.option_id];
-      // The snapshot is keyed by group id and carries the chosen
-      // option id (the old code spread `found`, which stored group_id
-      // and dropped option_id — the stored snapshot then violated its
-      // own type and could not say which option was picked).
-      if (found) options[found.group_id] = { option_id: opt.option_id, label: found.label, price_delta: found.price_delta };
+      options[opt.group_id] = {
+        option_id: opt.option_id,
+        label: found?.label ?? opt.option_id,
+        price_delta: opt.price_delta,
+      };
     }
     return {
       product_id: line.product_id,
@@ -357,8 +468,18 @@ async function handleCreateOrder(
   };
   let created: OrderRow;
   try {
-    created = await db.createOrder(input, tokenHash, tokenExpiresAt);
+    // The peak limits are re-enforced atomically inside createOrder
+    // (2026-12-24 audit); the count check above is only the friendly
+    // early refusal, this insert is the authority under concurrency.
+    created = await db.createOrder(input, tokenHash, tokenExpiresAt, {
+      maxOpenOrders: config.limits.max_open_orders,
+      maxOrdersPerMin: config.limits.max_orders_per_min,
+      sinceMs: nowMs - 60_000,
+    });
   } catch (e) {
+    if (e instanceof DbLimitError) {
+      return errorJson("SHOP_BUSY", "现在太忙了，稍后再试", 429);
+    }
     if (e instanceof DbConflictError) {
       return errorJson("ORDER_CONFLICT", "订单冲突，请用同一单号重试", 409);
     }
@@ -523,9 +644,9 @@ export async function handleWebRequest(
       return menuJson(config, rows, lines);
     }
     if (method === "POST" && path === "/api/orders") {
-      const config = await loadShopConfig(db);
-      const rows = await db.listListedProducts();
-      return handleCreateOrder(request, db, config, buildMenuIndex(rows), nowMs, opts);
+      // No config/menu pre-load: handleCreateOrder reads them after
+      // the body + Turnstile (2026-12-24 audit, freshness).
+      return handleCreateOrder(request, db, opts);
     }
     const lookupMatch = /^\/o\/([A-Za-z0-9_-]+)$/.exec(path);
     if (method === "GET" && lookupMatch) {
