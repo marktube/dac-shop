@@ -9,6 +9,13 @@
 // survive in a file the owner might paste somewhere).
 
 import { readFileSync, writeFileSync } from "node:fs";
+import {
+  isValidCfName,
+  isValidDomain,
+  isValidPriceUnit,
+  isValidTimezone,
+  KNOWN_FULFILLMENT_MODES,
+} from "./validate.ts";
 
 /** Wizard steps, in order. `provision` creates the Cloudflare
  *  resources; `deploy` uploads the Worker; `smoke` checks it answers. */
@@ -150,7 +157,81 @@ export function loadState(path: string): WizardState {
   const s = parsed as Partial<WizardState>;
   if (s.version !== 1) throw new Error(`wizard state ${path} has unsupported version ${String(s.version)}`);
   const base = defaultState(typeof s.projectDir === "string" ? s.projectDir : ".");
-  return { ...base, ...s, shop: { ...base.shop, ...(s.shop ?? {}) }, storage: { ...base.storage, ...(s.storage ?? {}) }, wechat: { ...base.wechat, ...(s.wechat ?? {}) }, ai: { ...base.ai, ...(s.ai ?? {}) } };
+  const merged: WizardState = { ...base, ...s, shop: { ...base.shop, ...(s.shop ?? {}) }, storage: { ...base.storage, ...(s.storage ?? {}) }, wechat: { ...base.wechat, ...(s.wechat ?? {}) }, ai: { ...base.ai, ...(s.ai ?? {}) } };
+  validateState(path, merged);
+  return merged;
+}
+
+/** Identifier/type validation on load (2026-12-24 audit, finding 41).
+ *  A state file can arrive with a cloned/shared project directory and
+ *  its identifiers steer token-bearing API calls (backup / restore /
+ *  rollback / upgrade) and doctor's fetch — so every field is checked
+ *  against the same validators the wizard prompts use, plus the
+ *  Cloudflare id shapes (account id = 32 hex chars, D1 id = UUID).
+ *  Empty string means "not provisioned yet" and is allowed where the
+ *  wizard itself leaves the field empty until its step runs. */
+function validateState(path: string, s: WizardState): void {
+  const bad = (field: string, why: string): Error =>
+    new Error(`wizard state ${path} has invalid ${field}: ${why} — refusing to use it; fix or delete the state file`);
+  const isStr = (v: unknown): v is string => typeof v === "string";
+  if (!Array.isArray(s.done) || !s.done.every((d) => (WIZARD_STEPS as readonly string[]).includes(d as string))) {
+    throw bad("done", "must be an array of wizard step names");
+  }
+  if (!isStr(s.accountId) || (s.accountId !== "" && !/^[0-9a-f]{32}$/i.test(s.accountId))) {
+    throw bad("accountId", "must be empty or a 32-char hex Cloudflare account id");
+  }
+  if (!isStr(s.projectDir) || s.projectDir === "") throw bad("projectDir", "must be a non-empty string");
+  // example names a directory under examples/ — no path separators.
+  if (!isStr(s.example) || !isValidCfName(s.example)) throw bad("example", "must be a plain example name");
+  if (!isStr(s.workerName) || !isValidCfName(s.workerName)) throw bad("workerName", "must be a valid Cloudflare name");
+  if (!isStr(s.domain) || (s.domain !== "" && !isValidDomain(s.domain))) {
+    throw bad("domain", "must be empty or a bare hostname");
+  }
+  if (
+    !isStr(s.databaseId) ||
+    (s.databaseId !== "" &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s.databaseId))
+  ) {
+    throw bad("databaseId", "must be empty or a D1 UUID");
+  }
+  if (!isStr(s.bucketName) || (s.bucketName !== "" && !isValidCfName(s.bucketName))) {
+    throw bad("bucketName", "must be empty or a valid Cloudflare name");
+  }
+  if (!Array.isArray(s.queueNames) || !s.queueNames.every((q) => isStr(q) && isValidCfName(q))) {
+    throw bad("queueNames", "must be an array of valid Cloudflare names");
+  }
+  if (
+    !Array.isArray(s.appliedMigrations) ||
+    !s.appliedMigrations.every((m) => isStr(m) && /^[A-Za-z0-9][A-Za-z0-9._-]*\.sql$/.test(m))
+  ) {
+    throw bad("appliedMigrations", "must be an array of migration filenames");
+  }
+  const shop = s.shop;
+  if (
+    !isStr(shop.brandName) || !isStr(shop.brandNameEn) ||
+    !isStr(shop.priceUnit) || !isValidPriceUnit(shop.priceUnit) ||
+    !Array.isArray(shop.fulfillmentModes) ||
+    !shop.fulfillmentModes.every((m) => (KNOWN_FULFILLMENT_MODES as readonly string[]).includes(m as string)) ||
+    !isStr(shop.timezone) || !isValidTimezone(shop.timezone)
+  ) {
+    throw bad("shop", "brand/priceUnit/fulfillmentModes/timezone failed validation");
+  }
+  const storage = s.storage;
+  if (
+    (storage.provider !== "r2" && storage.provider !== "flaredrive") ||
+    !isStr(storage.flaredriveBaseUrl) || !isStr(storage.flaredriveAccount) || !isStr(storage.flaredrivePrefix)
+  ) {
+    throw bad("storage", "provider must be r2|flaredrive and FlareDrive fields strings");
+  }
+  if (typeof s.wechat.appIdSet !== "boolean" || typeof s.wechat.aesKeySet !== "boolean") {
+    throw bad("wechat", "appIdSet/aesKeySet must be booleans");
+  }
+  if (
+    (s.ai.provider !== "workers-ai" && s.ai.provider !== "openai-compatible") ||
+    typeof s.ai.endpointSet !== "boolean" || typeof s.ai.keySet !== "boolean"
+  ) {
+    throw bad("ai", "provider must be workers-ai|openai-compatible and flags booleans");
+  }
 }
 
 /** Writes the state file with owner-only permissions (0600). */

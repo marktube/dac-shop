@@ -205,7 +205,7 @@ async function main(argv: string[]): Promise<number> {
       case "upgrade": {
         const state = loadState(statePath);
         cf.setAccountId(state.accountId);
-        await runUpgrade({ cf, runner, projectDir, statePath });
+        await runUpgrade({ cf, runner, projectDir, statePath, token });
         break;
       }
       case "backup": {

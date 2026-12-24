@@ -6,6 +6,7 @@
 
 import { CfClient } from "./cf.ts";
 import type { FetchFn } from "./cf.ts";
+import { isValidDomain } from "./validate.ts";
 
 export interface DoctorCheck {
   id: string;
@@ -132,7 +133,14 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorCheck[]> {
     push("secrets", "Worker Secrets 已设", false, (e as Error).message);
   }
 
-  // 7. Public reachability.
+  // 7. Public reachability. The domain comes from the state file:
+  // validate it as a bare hostname before fetching, so a crafted
+  // state cannot point doctor at an arbitrary https host/path
+  // (2026-12-24 audit, finding 41).
+  if (!isValidDomain(opts.domain)) {
+    push("domain", "域名可达", false, `域名不合法（应为裸域名）：${opts.domain}`);
+    return checks;
+  }
   try {
     const res = await opts.fetchFn(`https://${opts.domain}/__health`);
     push("domain", "域名可达", res.status === 200, `https://${opts.domain}/__health -> ${res.status}`);

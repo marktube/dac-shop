@@ -49,14 +49,14 @@ export class ProcessRunner implements Runner {
 
 /** Records commands instead of running them; every call succeeds. */
 export class MockRunner implements Runner {
-  readonly calls: { command: string; args: string[]; cwd: string }[] = [];
+  readonly calls: { command: string; args: string[]; cwd: string; env?: Record<string, string> }[] = [];
 
   async run(
     command: string,
     args: string[],
     opts: { cwd: string; env?: Record<string, string> },
   ): Promise<RunResult> {
-    this.calls.push({ command, args, cwd: opts.cwd });
+    this.calls.push({ command, args, cwd: opts.cwd, ...(opts.env ? { env: opts.env } : {}) });
     return { code: 0, stdout: "(mock) ok\n", stderr: "" };
   }
 }
