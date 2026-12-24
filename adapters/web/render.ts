@@ -862,6 +862,9 @@ function orderScriptHtml(lang: Lang): string {
     "var errorEl=document.getElementById('order-error');",
     "function money(fen){return '¥'+(fen/100).toFixed(2);}",
     "function displayName(p){return (LANG==='en'&&p.name_en)?p.name_en:p.name;}",
+    // Product names are manager-writable stored strings; escape before
+    // innerHTML (2026-12-24 audit: stored XSS via cart line).
+    "function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}",
     "function selectedOptions(card){",
     "  var out=[];",
     "  var groups=card.querySelectorAll('.opt-group');",
@@ -877,7 +880,7 @@ function orderScriptHtml(lang: Lang): string {
     "  cart.forEach(function(line,idx){",
     "    var p=MENU[line.product_id];",
     "    var lineTotal=p.price_amount*line.qty;total+=lineTotal;",
-    `    html+='<div class="line">'+displayName(p)+' × '+line.qty+' · '+money(lineTotal)+' <button type="button" data-remove="'+idx+'">'+${jsStr(t.remove)}+'</button></div>';`,
+    `    html+='<div class="line">'+escHtml(displayName(p))+' × '+line.qty+' · '+money(lineTotal)+' <button type="button" data-remove="'+idx+'">'+${jsStr(t.remove)}+'</button></div>';`,
     "  });",
     `  cartEl.innerHTML=html;totalEl.textContent=${jsStr(t.total)}+' '+money(total);checkoutBtn.disabled=false;`,
     "}",

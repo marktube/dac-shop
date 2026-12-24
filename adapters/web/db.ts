@@ -54,7 +54,7 @@ export interface D1Like {
   prepare(query: string): D1PreparedStatement;
   batch<T = Record<string, unknown>>(
     statements: D1PreparedStatement[],
-  ): Promise<{ results: T[] }[]>;
+  ): Promise<{ results: T[]; meta?: { changes?: number; last_row_id?: number | string } }[]>;
 }
 
 export interface ProductRow {
@@ -347,6 +347,25 @@ export interface ShopDb {
    *  identity id plus the role the code grants, or null when the code
    *  is unknown, superseded, expired, or grants another role. */
   consumeBindCode(codeHash: string, nowMs: number, role?: string): Promise<{ identityId: string; role: string } | null>;
+  /** Atomically joins with a bind code: creates the bound identity (if
+   *  new) and the session only if the code is still valid (unused,
+   *  unexpired, granting `role`) at the moment of insertion. Returns
+   *  false when the code is not valid, creating nothing. This closes
+   *  the rotation race (2026-12-24 audit): a join that validated the
+   *  old code just before the owner rotated it can no longer insert
+   *  its session after the rotation revoked the role's sessions —
+   *  either the join lands first (and rotation revokes it) or the
+   *  code is already superseded and the join inserts nothing. */
+  joinWithBindCode(
+    codeHash: string,
+    nowMs: number,
+    role: string,
+    session: Omit<SessionInput, "identityId" | "role">,
+  ): Promise<boolean>;
+  /** Atomically rotates a role's join code: supersedes its earlier
+   *  codes, revokes its joined sessions, and stores the new code, as
+   *  one operation (2026-12-24 audit). */
+  rotateBindCode(role: string, codeHash: string, identityId: string, expiresAt: number): Promise<void>;
   createIdentity(id: string, openidHash?: string | null): Promise<void>;
   listPendingOutbox(limit: number): Promise<OutboxRow[]>;
   markOutbox(id: number, status: string, attempts: number): Promise<void>;
@@ -1317,6 +1336,45 @@ export class D1ShopDb implements ShopDb {
     return { identityId: row.identity_id, role: row.role };
   }
 
+  async joinWithBindCode(
+    codeHash: string,
+    nowMs: number,
+    role: string,
+    session: Omit<SessionInput, "identityId" | "role">,
+  ): Promise<boolean> {
+    // One batch (transactional in D1): both inserts are conditional on
+    // the code still being valid, so a concurrent rotation either
+    // revokes the session this creates or supersedes the code first
+    // and this inserts nothing.
+    const results = await this.db.batch([
+      this.db
+        .prepare(
+          "INSERT OR IGNORE INTO identities (id, openid_hash, created_at) " +
+            "SELECT identity_id, NULL, ? FROM bind_codes " +
+            "WHERE code_hash = ? AND used = 0 AND expires_at > ? AND role = ?",
+        )
+        .bind(nowMs, codeHash, nowMs, role),
+      this.db
+        .prepare(
+          "INSERT INTO sessions (id, identity_id, role, expires_at, revoked, created_at) " +
+            "SELECT ?, identity_id, role, ?, 0, ? FROM bind_codes " +
+            "WHERE code_hash = ? AND used = 0 AND expires_at > ? AND role = ?",
+        )
+        .bind(session.idHash, session.expiresAt, session.createdAt, codeHash, nowMs, role),
+    ]);
+    return (results[1]?.meta?.changes ?? 0) > 0;
+  }
+
+  async rotateBindCode(role: string, codeHash: string, identityId: string, expiresAt: number): Promise<void> {
+    await this.db.batch([
+      this.db.prepare("UPDATE bind_codes SET used = 1 WHERE role = ? AND used = 0").bind(role),
+      this.db.prepare("UPDATE sessions SET revoked = 1 WHERE role = ?").bind(role),
+      this.db
+        .prepare("INSERT INTO bind_codes (code_hash, identity_id, expires_at, used, role) VALUES (?, ?, ?, 0, ?)")
+        .bind(codeHash, identityId, expiresAt, role),
+    ]);
+  }
+
   async createIdentity(id: string, openidHash?: string | null): Promise<void> {
     await this.db
       .prepare("INSERT OR IGNORE INTO identities (id, openid_hash, created_at) VALUES (?, ?, ?)")
@@ -2126,6 +2184,38 @@ export class MemoryShopDb implements ShopDb {
     if (role !== undefined && code.role !== role) return null;
     // Reusable until superseded: do not mark used here.
     return { identityId: code.identity_id, role: code.role };
+  }
+
+  async joinWithBindCode(
+    codeHash: string,
+    nowMs: number,
+    role: string,
+    session: Omit<SessionInput, "identityId" | "role">,
+  ): Promise<boolean> {
+    // No await between the check and the inserts: atomic in-process,
+    // mirroring the D1 batch.
+    const code = this.bindCodes.get(codeHash);
+    if (!code || code.used !== 0 || code.expires_at <= nowMs || code.role !== role) return false;
+    this.identities.add(code.identity_id);
+    this.sessions.set(session.idHash, {
+      idHash: session.idHash,
+      identity_id: code.identity_id,
+      role: code.role,
+      expires_at: session.expiresAt,
+      revoked: 0,
+      created_at: session.createdAt,
+    });
+    return true;
+  }
+
+  async rotateBindCode(role: string, codeHash: string, identityId: string, expiresAt: number): Promise<void> {
+    for (const code of this.bindCodes.values()) {
+      if (code.role === role && code.used === 0) code.used = 1;
+    }
+    for (const row of this.sessions.values()) {
+      if (row.role === role) row.revoked = 1;
+    }
+    this.bindCodes.set(codeHash, { identity_id: identityId, expires_at: expiresAt, used: 0, role });
   }
 
   async createIdentity(id: string, _openidHash?: string | null): Promise<void> {

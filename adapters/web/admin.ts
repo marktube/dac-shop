@@ -607,24 +607,23 @@ async function handleJoin(
   if (!code) {
     return htmlResponse(render(config, { error: "请填写加入码" }), 400);
   }
-  const bound = await db.consumeBindCode(hashToken(code), nowMs, role);
-  if (!bound) {
-    limiter.recordFailure(key, nowMs);
-    return htmlResponse(render(config, { error: "码无效或已被新码取代，请找店主确认最新的加入码" }), 403);
-  }
-  limiter.reset(key);
-  await db.createIdentity(bound.identityId, null);
   const token = generateSessionToken();
-  await db.createSession({
+  // Atomic join (2026-12-24 audit): the session is inserted only if
+  // the code is still valid at insertion time, so a join racing the
+  // owner's code rotation cannot land after the rotation's revoke.
+  const joined = await db.joinWithBindCode(hashToken(code), nowMs, role, {
     idHash: hashSessionToken(token),
-    identityId: bound.identityId,
-    role,
     // Joined sessions last until the owner issues a new join code for
     // this role (which revokes them); the cookie itself is capped at
     // 400 days, the browser maximum.
     expiresAt: nowMs + JOIN_TTL_MS,
     createdAt: nowMs,
   });
+  if (!joined) {
+    limiter.recordFailure(key, nowMs);
+    return htmlResponse(render(config, { error: "码无效或已被新码取代，请找店主确认最新的加入码" }), 403);
+  }
+  limiter.reset(key);
   return redirect(homeFor(role), {
     "set-cookie": adminSessionCookie(token, 400 * 24 * 60 * 60),
   });
@@ -827,10 +826,9 @@ async function handleAdminApi(
     const code = generateStaffCode();
     const identityId = crypto.randomUUID();
     // Issuing a new code supersedes the role's earlier unused codes
-    // and revokes its joined sessions (2026-12-18).
-    await db.invalidateBindCodes("staff");
-    await db.revokeAllSessions("staff");
-    await db.createBindCode(hashToken(code), identityId, nowMs + JOIN_TTL_MS);
+    // and revokes its joined sessions (2026-12-18), atomically
+    // (2026-12-24 audit).
+    await db.rotateBindCode("staff", hashToken(code), identityId, nowMs + JOIN_TTL_MS);
     // The code is shown exactly once, in this response. It is never
     // stored in plaintext — only its hash is in bind_codes.
     return jsonResponse({ code, expires_at: nowMs + JOIN_TTL_MS });
@@ -844,9 +842,7 @@ async function handleAdminApi(
     }
     const code = generateStaffCode();
     const identityId = crypto.randomUUID();
-    await db.invalidateBindCodes("manager");
-    await db.revokeAllSessions("manager");
-    await db.createBindCode(hashToken(code), identityId, nowMs + JOIN_TTL_MS, "manager");
+    await db.rotateBindCode("manager", hashToken(code), identityId, nowMs + JOIN_TTL_MS);
     return jsonResponse({ code, expires_at: nowMs + JOIN_TTL_MS });
   }
 
