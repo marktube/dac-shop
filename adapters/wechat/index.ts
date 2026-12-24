@@ -55,6 +55,8 @@ export interface WechatHandlerOptions {
   now?: (() => number) | undefined;
   /** Overrides the module-level 60/min limiter (tests inject a fresh one). */
   limiter?: RequestRateLimiter | undefined;
+  /** Overrides the /a/:token limiter (tests inject a fresh one). */
+  answerLimiter?: RequestRateLimiter | undefined;
   /** Workers AI binding (production: env.AI). The handler builds the
    *  provider from the live config (model IDs are settings). */
   aiBinding?: AiBindingLike | null | undefined;
@@ -94,21 +96,43 @@ const MAX_STORED_CONTENT_LEN = 500;
 const RATE_LIMIT_MAX = 60;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 
-/** Best-effort per-IP request counter (per-isolate memory). */
+/** Hard bound on limiter entries per isolate (2026-12-24 audit):
+ *  distinct source IPs must not grow the map without limit. */
+const RATE_LIMIT_MAX_ENTRIES = 10_000;
+
+/** Best-effort per-IP request counter (per-isolate memory). Bounded
+ *  (2026-12-24 audit): expired entries are swept when the map is
+ *  full, and the oldest entries are evicted if it is still full —
+ *  an evicted key simply starts a fresh window. */
 export class RequestRateLimiter {
   private readonly hits = new Map<string, { count: number; windowStart: number }>();
   private readonly max: number;
   private readonly windowMs: number;
+  private readonly maxEntries: number;
 
-  constructor(max: number = RATE_LIMIT_MAX, windowMs: number = RATE_LIMIT_WINDOW_MS) {
+  constructor(
+    max: number = RATE_LIMIT_MAX,
+    windowMs: number = RATE_LIMIT_WINDOW_MS,
+    maxEntries: number = RATE_LIMIT_MAX_ENTRIES,
+  ) {
     this.max = max;
     this.windowMs = windowMs;
+    this.maxEntries = Math.max(1, maxEntries);
+  }
+
+  /** Current entry count (tests / observability). */
+  get size(): number {
+    return this.hits.size;
   }
 
   /** True when this request is within the allowance (and counted). */
   allow(key: string, nowMs: number): boolean {
     const entry = this.hits.get(key);
     if (!entry || nowMs - entry.windowStart >= this.windowMs) {
+      if (!entry) this.makeRoom(nowMs);
+      // delete+set refreshes insertion order, so eviction drops the
+      // least recently (re)started windows first.
+      this.hits.delete(key);
       this.hits.set(key, { count: 1, windowStart: nowMs });
       return true;
     }
@@ -116,15 +140,72 @@ export class RequestRateLimiter {
     entry.count += 1;
     return true;
   }
+
+  /** Ensures one more entry fits: sweep expired entries first, then
+   *  evict oldest until there is room. */
+  private makeRoom(nowMs: number): void {
+    if (this.hits.size < this.maxEntries) return;
+    for (const [key, entry] of this.hits) {
+      if (nowMs - entry.windowStart >= this.windowMs) this.hits.delete(key);
+    }
+    while (this.hits.size >= this.maxEntries) {
+      const oldest = this.hits.keys().next().value as string;
+      this.hits.delete(oldest);
+    }
+  }
 }
 
 const globalWechatLimiter = new RequestRateLimiter();
+/** Per-IP limiter for /a/:token + /a/:token/retry (2026-12-24 audit):
+ *  same 60/min allowance as the callback, separate bucket so answer
+ *  page refreshes cannot starve WeChat callbacks (or vice versa). */
+const globalAnswerLimiter = new RequestRateLimiter();
 
 function textResponse(body: string, status = 200): Response {
   return new Response(body, {
     status,
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
+}
+
+/** Reads a request body with a hard byte cap (2026-12-24 audit):
+ *  rejects on an over-cap Content-Length before reading, then
+ *  streams chunk by chunk and aborts as soon as the cap is exceeded
+ *  — an oversized body is never fully buffered. Returns null when
+ *  the cap is exceeded. The cap counts bytes, not characters. */
+export async function readRequestBodyCapped(
+  request: Request,
+  maxBytes: number,
+): Promise<string | null> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) return null;
+  }
+  if (!request.body) {
+    const text = await request.text();
+    return new TextEncoder().encode(text).length > maxBytes ? null : text;
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
 }
 
 /**
@@ -417,8 +498,8 @@ async function handlePost(
   if (!msgSignature || !timestamp || !nonce) {
     return textResponse("Missing msg_signature, timestamp or nonce", 400);
   }
-  const rawBody = await request.text();
-  if (rawBody.length > MAX_BODY_BYTES) {
+  const rawBody = await readRequestBodyCapped(request, MAX_BODY_BYTES);
+  if (rawBody === null) {
     return textResponse("Request body is too large", 400);
   }
   // Plaintext mode is never accepted (DESIGN.md §4.4).
@@ -476,28 +557,17 @@ async function handlePost(
   const config = await loadShopConfig(db);
   const publicBase = resolvePublicBaseUrl(config, request);
 
-  // Kill switch + daily caps apply only to the free-text long-answer
-  // path (M6). They are checked BEFORE any answer/task rows are
-  // written, so a blocked question leaves no pending row behind.
+  // Kill switch applies only to the free-text long-answer path (M6)
+  // and is checked before any answer/task rows are written. The
+  // daily caps are NOT counted here (2026-12-24 audit): admission is
+  // decided atomically inside insertWxMessageWithAnswer, so a
+  // concurrent burst cannot pass a check-then-insert race.
   let blocked: "disabled" | "capped" | null = null;
   let provider: AiProvider | null = null;
   if (isLongAnswerText(message, message.content ?? "")) {
     if (!config.ai.enabled) {
       blocked = "disabled";
     } else {
-      const dayStart = shopDayStartMs(nowMs, config.timezone);
-      const [perSender, global] = await Promise.all([
-        db.countAnswersCreatedSince(openidHash, dayStart),
-        db.countAnswersCreatedSince(null, dayStart),
-      ]);
-      if (
-        perSender >= config.ai.perSenderDailyCap ||
-        global >= config.ai.dailyCap
-      ) {
-        blocked = "capped";
-      }
-    }
-    if (!blocked) {
       provider = opts.aiProvider ?? providerFromBinding(opts.aiBinding ?? null, config.ai);
     }
   }
@@ -514,11 +584,25 @@ async function handlePost(
     received_at: nowMs,
     status: plan.status,
   };
+  // The capped reply, stored atomically by the DB when daily-cap
+  // admission is refused, and sent to this caller either way.
+  const cappedReplyBody = buildReplyXml(
+    message.fromUserName,
+    message.toUserName,
+    nowSeconds,
+    AI_CAP_REPLY,
+  );
+  let admitted = true;
   try {
-    // ONE batch for the long-answer path (dedup + answer + task);
-    // a single insert for short replies and no-reply events.
+    // ONE batch for the long-answer path (dedup + answer + task,
+    // cap-conditional); a single insert for short replies/events.
     if (plan.answer) {
-      await db.insertWxMessageWithAnswer(row, plan.answer, plan.task);
+      admitted = await db.insertWxMessageWithAnswer(row, plan.answer, plan.task, {
+        dayStartMs: shopDayStartMs(nowMs, config.timezone),
+        perSenderDailyCap: config.ai.perSenderDailyCap,
+        globalDailyCap: config.ai.dailyCap,
+        cappedReplyBody,
+      });
     } else {
       await db.insertWxMessage(row);
     }
@@ -537,8 +621,8 @@ async function handlePost(
   // same text so a WeChat retry replays it, not the placeholder. When
   // the inline attempt does not finish in time — or there is no
   // provider — the placeholder stands and the task goes to the queue.
-  let replyBody = plan.replyBody;
-  if (plan.answer && plan.task) {
+  let replyBody = admitted ? plan.replyBody : cappedReplyBody;
+  if (admitted && plan.answer && plan.task) {
     if (provider) {
       const inline = await tryInlineAnswer(db, config, provider, plan.task.question);
       if (inline !== null) {
@@ -638,6 +722,21 @@ export async function handleAnswerPage(
   const nowMs = opts.now ? opts.now() : Date.now();
   const url = new URL(request.url);
   const token = url.pathname.replace(/^\/a\//, "");
+  // Per-IP rate limit before any DB work (2026-12-24 audit).
+  const limiter = opts.answerLimiter ?? globalAnswerLimiter;
+  if (!limiter.allow(clientIp(request), nowMs)) {
+    return new Response(renderErrorPage(DEFAULT_CONFIG, 429, "请求太频繁，请稍后再试"), {
+      status: 429,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  }
+  // Token shape before config load: malformed tokens cost no DB read.
+  if (!ANSWER_TOKEN_RE.test(token)) {
+    return new Response(renderErrorPage(DEFAULT_CONFIG, 404, "答案不存在或已过期"), {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  }
   let config: ShopConfig = DEFAULT_CONFIG;
   try {
     config = await loadShopConfig(db);
@@ -649,13 +748,6 @@ export async function handleAnswerPage(
       status,
       headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
     });
-
-  if (!ANSWER_TOKEN_RE.test(token)) {
-    return new Response(renderErrorPage(config, 404, "答案不存在或已过期"), {
-      status: 404,
-      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
-    });
-  }
   let row: Awaited<ReturnType<ShopDb["getAnswerByTokenHash"]>>;
   try {
     row = await db.getAnswerByTokenHash(hashToken(token));
@@ -724,6 +816,27 @@ export async function handleAnswerRetry(
 ): Promise<Response> {
   const nowMs = opts.now ? opts.now() : Date.now();
   const token = new URL(request.url).pathname.replace(/^\/a\//, "").replace(/\/retry$/, "");
+  // Per-IP rate limit before any DB work (2026-12-24 audit).
+  const limiter = opts.answerLimiter ?? globalAnswerLimiter;
+  if (!limiter.allow(clientIp(request), nowMs)) {
+    return new Response(renderErrorPage(DEFAULT_CONFIG, 429, "请求太频繁，请稍后再试"), {
+      status: 429,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  }
+  if (request.method.toUpperCase() !== "POST") {
+    return new Response(renderErrorPage(DEFAULT_CONFIG, 405, "请使用重新生成按钮重试"), {
+      status: 405,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  }
+  // Token shape before config load: malformed tokens cost no DB read.
+  if (!ANSWER_TOKEN_RE.test(token)) {
+    return new Response(renderErrorPage(DEFAULT_CONFIG, 404, "答案不存在或已过期"), {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
+    });
+  }
   let config: ShopConfig = DEFAULT_CONFIG;
   try {
     config = await loadShopConfig(db);
@@ -736,12 +849,6 @@ export async function handleAnswerRetry(
       status,
       headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" },
     });
-  if (request.method.toUpperCase() !== "POST") {
-    return error(405, "请使用重新生成按钮重试");
-  }
-  if (!ANSWER_TOKEN_RE.test(token)) {
-    return error(404, "答案不存在或已过期");
-  }
   let row: Awaited<ReturnType<ShopDb["getAnswerByTokenHash"]>>;
   try {
     row = await db.getAnswerByTokenHash(hashToken(token));

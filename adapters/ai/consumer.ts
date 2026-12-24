@@ -55,6 +55,14 @@ export interface AiConsumerDeps {
 
 const MAX_ANSWER_BODY_CHARS = 4_000;
 
+/** Processing-claim lease (2026-12-24 audit): a 'processing' task may
+ *  be reclaimed only once its claim is this old. 10 minutes exceeds
+ *  the worst-case generation (3 attempts x 60s timeout + 1s/3s
+ *  backoff ≈ 3.1 min), so a live claim is never stolen, while a
+ *  crashed claimer does not strand the answer until the 15-minute
+ *  sweep. The claim restamps ai_tasks.created_at (see db.ts). */
+export const AI_TASK_CLAIM_LEASE_MS = 10 * 60 * 1000;
+
 function isAiQueueMessage(body: unknown): body is AiQueueMessage {
   if (typeof body !== "object" || body === null) return false;
   const b = body as Record<string, unknown>;
@@ -93,27 +101,17 @@ export async function generateWithRetries(
   throw lastError;
 }
 
-/** Processes one queue batch. Loads the config once, then handles each
- *  message in turn (sequential: one generation at a time keeps the
- *  per-message budget predictable). */
+/** Processes one queue batch. Config is reloaded per message
+ *  (2026-12-24 audit) so the ai.enabled kill switch and model choice
+ *  are never stale across a long sequential batch; messages are
+ *  handled in turn (one generation at a time keeps the per-message
+ *  budget predictable). */
 export async function processAiQueueBatch(
   batch: QueueBatchLike<AiQueueMessage>,
   deps: AiConsumerDeps,
 ): Promise<void> {
   const db = deps.db;
-  const nowMs = deps.now ? deps.now() : Date.now();
-  let config: ShopConfig;
-  try {
-    config = await loadShopConfig(db);
-  } catch (e) {
-    // Without config there is no model choice and no prompt — ack
-    // everything (retrying a batch that cannot load config is futile).
-    console.error("AI queue consumer: cannot load shop config:", e);
-    for (const msg of batch.messages) msg.ack();
-    return;
-  }
-  const provider =
-    deps.aiProvider ?? providerFromBinding(deps.aiBinding ?? null, config.ai);
+  const now = (): number => (deps.now ? deps.now() : Date.now());
 
   for (const msg of batch.messages) {
     if (!isAiQueueMessage(msg.body)) {
@@ -125,26 +123,54 @@ export async function processAiQueueBatch(
     try {
       const task = await db.getAiTaskById(task_id);
       const answer = await db.getAnswerByTokenHash(answer_id);
-      // At-least-once delivery: a redelivery of an already finished
-      // task, or a task whose answer is already ready/failed, is a
-      // no-op — ack without generating again.
       if (!task || !answer) {
         msg.ack();
         continue;
       }
+      // 2026-12-24 audit: the message must name the answer the task
+      // actually produces — never write one customer's generation
+      // into another customer's answer row.
+      if (task.answer_id !== answer_id) {
+        console.error(
+          `AI queue consumer: task ${task_id} does not belong to answer ${answer_id}, dropping it`,
+        );
+        msg.ack();
+        continue;
+      }
+      // At-least-once delivery: a redelivery of an already finished
+      // task, or a task whose answer is already ready/failed, is a
+      // no-op — ack without generating again.
       if (task.status === "done" || answer.status === "ready" || answer.status === "failed") {
         msg.ack();
         continue;
       }
-      if (!provider) {
-        // No AI configured: fail closed, do not leave the customer
-        // waiting on a pending answer the sweep would only fail later.
-        await db.finishAiAnswer(answer_id, { status: "failed" }, nowMs);
+      // Reload config for THIS message (2026-12-24 audit): the kill
+      // switch must stop queued work, not just new questions.
+      const config: ShopConfig = await loadShopConfig(db);
+      if (!config.ai.enabled) {
+        // Fail the queued answer closed without calling the provider;
+        // the /a/ retry button can re-queue it once AI is back on.
+        await db.finishAiAnswer(answer_id, { status: "failed" }, now());
         msg.ack();
         continue;
       }
-      await db.markTaskProcessing(task_id);
+      const provider =
+        deps.aiProvider ?? providerFromBinding(deps.aiBinding ?? null, config.ai);
+      if (!provider) {
+        // No AI configured: fail closed, do not leave the customer
+        // waiting on a pending answer the sweep would only fail later.
+        await db.finishAiAnswer(answer_id, { status: "failed" }, now());
+        msg.ack();
+        continue;
+      }
       const system = await buildSystemPrompt(db, config);
+      // Atomic claim (2026-12-24 audit): only the claim winner of a
+      // duplicate delivery generates; losers ack without spending.
+      const claim = await db.markTaskProcessing(task_id, now(), AI_TASK_CLAIM_LEASE_MS);
+      if (!claim.claimed) {
+        msg.ack();
+        continue;
+      }
       const question = task.question || answer.question || "";
       let text: string;
       try {
@@ -154,21 +180,22 @@ export async function processAiQueueBatch(
         });
       } catch (e) {
         console.error(`AI queue consumer: generation failed for task ${task_id}:`, e);
-        await db.finishAiAnswer(answer_id, { status: "failed" }, nowMs);
+        await db.finishAiAnswer(answer_id, { status: "failed" }, now());
         msg.ack();
         continue;
       }
       await db.finishAiAnswer(
         answer_id,
         { status: "ready", body: text.slice(0, MAX_ANSWER_BODY_CHARS) },
-        nowMs,
+        now(),
       );
       msg.ack();
     } catch (e) {
       // A DB failure mid-message must not kill the whole batch — but
       // the message is NOT acked, so the queue retries it (up to
       // max_retries, then the dead-letter queue). The D1 write that
-      // failed is retried, not silently dropped.
+      // failed is retried, not silently dropped. A claimed task whose
+      // finish write failed becomes reclaimable after the lease.
       console.error(`AI queue consumer: failed to process task ${task_id}:`, e);
       msg.retry();
     }

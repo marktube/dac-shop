@@ -111,14 +111,21 @@ export function encryptWechatMessage(xml: string, appid: string, key: Buffer): s
   return Buffer.from(encrypted).toString("base64");
 }
 
+/** Wraps a value in CDATA, splitting any embedded "]]>" terminator
+ *  across two CDATA sections (2026-12-24 audit) so AI/config text
+ *  cannot break out and inject XML elements into the reply. */
+function cdata(value: string): string {
+  return `<![CDATA[${value.replaceAll("]]>", "]]]]><![CDATA[>")}]]>`;
+}
+
 /** Builds the passive-reply envelope WeChat expects in safe mode. */
 export function buildEncryptedReplyEnvelope(encrypt: string, msgSignature: string, timestamp: string, nonce: string): string {
   return (
     "<xml>" +
-    `<Encrypt><![CDATA[${encrypt}]]></Encrypt>` +
-    `<MsgSignature><![CDATA[${msgSignature}]]></MsgSignature>` +
+    `<Encrypt>${cdata(encrypt)}</Encrypt>` +
+    `<MsgSignature>${cdata(msgSignature)}</MsgSignature>` +
     `<TimeStamp>${timestamp}</TimeStamp>` +
-    `<Nonce><![CDATA[${nonce}]]></Nonce>` +
+    `<Nonce>${cdata(nonce)}</Nonce>` +
     "</xml>"
   );
 }
@@ -127,11 +134,11 @@ export function buildEncryptedReplyEnvelope(encrypt: string, msgSignature: strin
 export function buildReplyXml(toUser: string, fromUser: string, timestampSeconds: number, content: string): string {
   return (
     "<xml>" +
-    `<ToUserName><![CDATA[${toUser}]]></ToUserName>` +
-    `<FromUserName><![CDATA[${fromUser}]]></FromUserName>` +
+    `<ToUserName>${cdata(toUser)}</ToUserName>` +
+    `<FromUserName>${cdata(fromUser)}</FromUserName>` +
     `<CreateTime>${timestampSeconds}</CreateTime>` +
     "<MsgType><![CDATA[text]]></MsgType>" +
-    `<Content><![CDATA[${content}]]></Content>` +
+    `<Content>${cdata(content)}</Content>` +
     "</xml>"
   );
 }

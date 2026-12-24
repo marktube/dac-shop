@@ -396,12 +396,21 @@ export interface ShopDb {
   insertWxMessage(input: WxMessageInput): Promise<void>;
   /** Writes the dedup row + (for long answers) the answers row + the
    *  ai_tasks row in ONE D1 batch() — atomic: a dedup conflict rolls
-   *  the whole batch back and throws DbConflictError. */
+   *  the whole batch back and throws DbConflictError.
+   *  With `caps` (2026-12-24 audit), the answer/task insert is
+   *  conditional on the per-sender and global daily counts (answers
+   *  created at/after `dayStartMs`) still being below both caps, so a
+   *  concurrent burst cannot pass a check-then-insert race. When the
+   *  caps refuse, no answer/task row is written and the wx_messages
+   *  row is stored with `cappedReplyBody`, no answer_id and status
+   *  'replied' — dedup/replay semantics are unchanged. Returns
+   *  whether the answer was admitted (true when no caps apply). */
   insertWxMessageWithAnswer(
     input: WxMessageInput,
     answer: AnswerInput | null,
     task: AiTaskInput | null,
-  ): Promise<void>;
+    caps?: AiDailyCaps | null,
+  ): Promise<boolean>;
   /** Finds an answer by the hash of its 128-bit URL token. */
   getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null>;
   /** Increments an answer's view counter (ready-state reads only). */
@@ -411,17 +420,31 @@ export interface ShopDb {
   getAiTaskById(task_id: string): Promise<AiTaskRow | null>;
   /** Finds an ai_tasks row by the answer it produces (retry button). */
   getAiTaskByAnswerId(answer_id: string): Promise<AiTaskRow | null>;
-  /** Marks a task as processing and bumps its attempt counter; returns
-   *  the new attempt count. The consumer calls this when it starts. */
-  markTaskProcessing(task_id: string): Promise<number>;
+  /** Atomically claims a task for generation (2026-12-24 audit):
+   *  the claim lands only from 'pending', or from 'processing' whose
+   *  lease has expired (created_at at/before nowMs - leaseMs; a
+   *  successful claim restamps created_at to nowMs, so it doubles as
+   *  the lease/heartbeat timestamp — there is no heartbeat column).
+   *  The lease must exceed the worst-case generation time so a live
+   *  claim is never stolen, while a crashed claimer is recoverable.
+   *  Returns whether THIS call claimed the task (only the claimer
+   *  may generate) and the attempt count after the call. */
+  markTaskProcessing(
+    task_id: string,
+    nowMs?: number,
+    leaseMs?: number,
+  ): Promise<{ claimed: boolean; attempts: number }>;
   /** Atomically writes the consumer's outcome: the answer (ready + body,
    *  or failed) and its task (done / failed + finished_at). The task is
-   *  found by answer_id = the answer token hash. */
+   *  found by answer_id = the answer token hash. Conditional on the
+   *  answer still being 'pending' (2026-12-24 audit), so a duplicate
+   *  or late finisher never overwrites a ready/failed answer.
+   *  Returns whether the outcome landed. */
   finishAiAnswer(
     token_hash: string,
     outcome: { status: "ready"; body: string } | { status: "failed" },
     nowMs: number,
-  ): Promise<void>;
+  ): Promise<boolean>;
   /** Counts answers created at or after `sinceMs`; `openidHash` null
    *  counts every sender (global daily cap). */
   countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number>;
@@ -457,6 +480,18 @@ export interface WxMessageRow {
 }
 
 export type WxMessageInput = WxMessageRow;
+
+/** Daily AI caps for the atomic admission check in
+ *  insertWxMessageWithAnswer (2026-12-24 audit). Counts are answers
+ *  created at/after `dayStartMs` (shop-local day start, computed by
+ *  the caller); `cappedReplyBody` is the reply stored for dedup
+ *  replay when admission is refused. */
+export interface AiDailyCaps {
+  dayStartMs: number;
+  perSenderDailyCap: number;
+  globalDailyCap: number;
+  cappedReplyBody: string;
+}
 
 /**
  * One answers row. The URL carries a single 128-bit token and only its
@@ -1530,60 +1565,139 @@ export class D1ShopDb implements ShopDb {
     input: WxMessageInput,
     answer: AnswerInput | null,
     task: AiTaskInput | null,
-  ): Promise<void> {
+    caps: AiDailyCaps | null = null,
+  ): Promise<boolean> {
+    // 2026-12-24 audit: with caps, admission is decided by count
+    // predicates INSIDE the batch (per-sender and global answers
+    // created since day start), so concurrent callbacks cannot all
+    // pass a separate count check before any of them inserts. The
+    // wx_messages row is written either way (dedup/replay), carrying
+    // the capped reply and no answer_id when admission is refused;
+    // the task insert additionally requires the answer row to exist.
+    const admitted =
+      caps && answer
+        ? "((SELECT COUNT(*) FROM answers WHERE openid_hash = ? AND created_at >= ?) < ? " +
+          "AND (SELECT COUNT(*) FROM answers WHERE created_at >= ?) < ?)"
+        : null;
+    const admittedBinds =
+      caps && answer
+        ? [answer.openid_hash, caps.dayStartMs, caps.perSenderDailyCap, caps.dayStartMs, caps.globalDailyCap]
+        : [];
     const statements: D1PreparedStatement[] = [
-      this.db
-        .prepare(
-          "INSERT INTO wx_messages (msg_id, dedup_key, openid_hash, msg_type, content, " +
-            "answer_id, reply_body, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(
-          input.msg_id,
-          input.dedup_key,
-          input.openid_hash,
-          input.msg_type,
-          input.content,
-          input.answer_id,
-          input.reply_body,
-          input.received_at,
-          input.status,
-        ),
+      admitted && caps
+        ? this.db
+            .prepare(
+              "INSERT INTO wx_messages (msg_id, dedup_key, openid_hash, msg_type, content, " +
+                "answer_id, reply_body, received_at, status) SELECT ?, ?, ?, ?, ?, " +
+                `CASE WHEN ${admitted} THEN ? ELSE NULL END, ` +
+                `CASE WHEN ${admitted} THEN ? ELSE ? END, ?, ` +
+                `CASE WHEN ${admitted} THEN ? ELSE 'replied' END`,
+            )
+            .bind(
+              input.msg_id,
+              input.dedup_key,
+              input.openid_hash,
+              input.msg_type,
+              input.content,
+              ...admittedBinds,
+              input.answer_id,
+              ...admittedBinds,
+              input.reply_body,
+              caps.cappedReplyBody,
+              input.received_at,
+              ...admittedBinds,
+              input.status,
+            )
+        : this.db
+            .prepare(
+              "INSERT INTO wx_messages (msg_id, dedup_key, openid_hash, msg_type, content, " +
+                "answer_id, reply_body, received_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(
+              input.msg_id,
+              input.dedup_key,
+              input.openid_hash,
+              input.msg_type,
+              input.content,
+              input.answer_id,
+              input.reply_body,
+              input.received_at,
+              input.status,
+            ),
     ];
     if (answer) {
       statements.push(
-        this.db
-          .prepare(
-            "INSERT INTO answers (id, openid_hash, question, body, token_hash, status, " +
-              "created_at, expires_at, view_count) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 0)",
-          )
-          .bind(
-            answer.id,
-            answer.openid_hash,
-            answer.question,
-            answer.token_hash,
-            answer.status,
-            answer.created_at,
-            answer.expires_at,
-          ),
+        admitted
+          ? this.db
+              .prepare(
+                "INSERT INTO answers (id, openid_hash, question, body, token_hash, status, " +
+                  "created_at, expires_at, view_count) SELECT ?, ?, ?, NULL, ?, ?, ?, ?, 0 " +
+                  `WHERE ${admitted}`,
+              )
+              .bind(
+                answer.id,
+                answer.openid_hash,
+                answer.question,
+                answer.token_hash,
+                answer.status,
+                answer.created_at,
+                answer.expires_at,
+                ...admittedBinds,
+              )
+          : this.db
+              .prepare(
+                "INSERT INTO answers (id, openid_hash, question, body, token_hash, status, " +
+                  "created_at, expires_at, view_count) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 0)",
+              )
+              .bind(
+                answer.id,
+                answer.openid_hash,
+                answer.question,
+                answer.token_hash,
+                answer.status,
+                answer.created_at,
+                answer.expires_at,
+              ),
       );
     }
     if (task) {
       statements.push(
-        this.db
-          .prepare(
-            "INSERT INTO ai_tasks (task_id, openid_hash, question, answer_id, status, " +
-              "attempts, created_at, finished_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, NULL)",
-          )
-          .bind(task.task_id, task.openid_hash, task.question, task.answer_id, task.created_at),
+        admitted && answer
+          ? this.db
+              .prepare(
+                "INSERT INTO ai_tasks (task_id, openid_hash, question, answer_id, status, " +
+                  // Keyed on this call's answer row (id + created_at):
+                  // the cap predicate must NOT be re-evaluated here,
+                  // it would count the answer inserted just above.
+                  "attempts, created_at, finished_at) SELECT ?, ?, ?, ?, 'pending', 0, ?, NULL " +
+                  "WHERE EXISTS (SELECT 1 FROM answers WHERE id = ? AND created_at = ?)",
+              )
+              .bind(
+                task.task_id,
+                task.openid_hash,
+                task.question,
+                task.answer_id,
+                task.created_at,
+                answer.id,
+                answer.created_at,
+              )
+          : this.db
+              .prepare(
+                "INSERT INTO ai_tasks (task_id, openid_hash, question, answer_id, status, " +
+                  "attempts, created_at, finished_at) VALUES (?, ?, ?, ?, 'pending', 0, ?, NULL)",
+              )
+              .bind(task.task_id, task.openid_hash, task.question, task.answer_id, task.created_at),
       );
     }
     try {
-      await this.db.batch(statements);
+      const results = await this.db.batch(statements);
+      // Statement 1 is the answer insert when an answer was supplied.
+      if (admitted) return (results[1]?.meta?.changes ?? 0) > 0;
+      return true;
     } catch (e) {
       throw asDbConflict(e);
     }
   }
-
   async getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null> {
     const row = await this.db
       .prepare(
@@ -1623,39 +1737,73 @@ export class D1ShopDb implements ShopDb {
     return row ?? null;
   }
 
-  async markTaskProcessing(task_id: string): Promise<number> {
-    await this.db
-      .prepare("UPDATE ai_tasks SET status = 'processing', attempts = attempts + 1 WHERE task_id = ?")
-      .bind(task_id)
+  async markTaskProcessing(
+    task_id: string,
+    nowMs: number = Date.now(),
+    leaseMs: number = 10 * 60 * 1000,
+  ): Promise<{ claimed: boolean; attempts: number }> {
+    // 2026-12-24 audit: conditional claim — only from 'pending', or
+    // from a 'processing' claim whose lease expired (created_at is
+    // restamped on claim, so it is the lease start; the 10-minute
+    // default lease exceeds the consumer's worst case of 3 attempts
+    // x 60s + backoff). Duplicate deliveries lose the claim and ack
+    // without generating.
+    const claimed = await this.db
+      .prepare(
+        "UPDATE ai_tasks SET status = 'processing', attempts = attempts + 1, created_at = ? " +
+          "WHERE task_id = ? AND (status = 'pending' " +
+          "OR (status = 'processing' AND created_at <= ?))",
+      )
+      .bind(nowMs, task_id, nowMs - leaseMs)
       .run();
     const row = await this.db
       .prepare("SELECT attempts FROM ai_tasks WHERE task_id = ?")
       .bind(task_id)
       .first<{ attempts: number }>();
-    return row?.attempts ?? 0;
+    return { claimed: (claimed.meta?.changes ?? 0) > 0, attempts: row?.attempts ?? 0 };
   }
 
   async finishAiAnswer(
     token_hash: string,
     outcome: { status: "ready"; body: string } | { status: "failed" },
     nowMs: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    // 2026-12-24 audit: conditional on the answer still being
+    // 'pending' — a duplicate/late finisher cannot overwrite a
+    // ready/failed answer. The task update is guarded the same way
+    // (task not finished, answer now in this outcome's state), so a
+    // losing finisher does not flip the task either.
     const taskStatus = outcome.status === "ready" ? "done" : "failed";
     const statements: D1PreparedStatement[] = [
       outcome.status === "ready"
         ? this.db
-            .prepare("UPDATE answers SET status = 'ready', body = ? WHERE token_hash = ?")
+            .prepare(
+              "UPDATE answers SET status = 'ready', body = ? " +
+                "WHERE token_hash = ? AND status = 'pending'",
+            )
             .bind(outcome.body, token_hash)
         : this.db
-            .prepare("UPDATE answers SET status = 'failed' WHERE token_hash = ?")
+            .prepare("UPDATE answers SET status = 'failed' WHERE token_hash = ? AND status = 'pending'")
             .bind(token_hash),
-      this.db
-        .prepare("UPDATE ai_tasks SET status = ?, finished_at = ? WHERE answer_id = ?")
-        .bind(taskStatus, nowMs, token_hash),
+      outcome.status === "ready"
+        ? this.db
+            .prepare(
+              "UPDATE ai_tasks SET status = ?, finished_at = ? WHERE answer_id = ? " +
+                "AND status IN ('pending', 'processing') AND EXISTS (" +
+                "SELECT 1 FROM answers WHERE token_hash = ? AND status = 'ready' AND body = ?)",
+            )
+            .bind(taskStatus, nowMs, token_hash, token_hash, outcome.body)
+        : this.db
+            .prepare(
+              "UPDATE ai_tasks SET status = ?, finished_at = ? WHERE answer_id = ? " +
+                "AND status IN ('pending', 'processing') AND EXISTS (" +
+                "SELECT 1 FROM answers WHERE token_hash = ? AND status = 'failed')",
+            )
+            .bind(taskStatus, nowMs, token_hash, token_hash),
     ];
-    await this.db.batch(statements);
+    const results = await this.db.batch(statements);
+    return (results[0]?.meta?.changes ?? 0) > 0;
   }
-
   async countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number> {
     const row =
       openidHash === null
@@ -2335,23 +2483,44 @@ export class MemoryShopDb implements ShopDb {
     input: WxMessageInput,
     answer: AnswerInput | null,
     task: AiTaskInput | null,
-  ): Promise<void> {
+    caps: AiDailyCaps | null = null,
+  ): Promise<boolean> {
+    // 2026-12-24 audit: cap admission is decided synchronously with
+    // the insert (no await in between), mirroring the D1 conditional
+    // insert. A refused admission still stores the wx_messages row
+    // (capped reply, no answer_id) for dedup/replay.
+    let admitted = true;
+    if (caps && answer) {
+      let perSender = 0;
+      let global = 0;
+      for (const a of this.answers.values()) {
+        if (a.created_at < caps.dayStartMs) continue;
+        global += 1;
+        if (a.openid_hash === answer.openid_hash) perSender += 1;
+      }
+      admitted = perSender < caps.perSenderDailyCap && global < caps.globalDailyCap;
+    }
     // Emulate the atomic batch: check every conflict before writing any row.
     if (this.wxMessages.has(input.dedup_key) || [...this.wxMessages.values()].some((r) => r.msg_id === input.msg_id)) {
       throw new DbConflictError(`Duplicate wx_messages dedup_key: ${input.dedup_key}`);
     }
-    if (answer && this.answers.has(answer.token_hash)) {
+    if (admitted && answer && this.answers.has(answer.token_hash)) {
       throw new DbConflictError(`Duplicate answers token_hash: ${answer.token_hash}`);
     }
-    if (answer && [...this.answers.values()].some((a) => a.id === answer.id)) {
+    if (admitted && answer && [...this.answers.values()].some((a) => a.id === answer.id)) {
       throw new DbConflictError(`Duplicate answers id: ${answer.id}`);
     }
     // M6 consumes pending ai_tasks rows (no list API yet); stored for parity.
-    this.wxMessages.set(input.dedup_key, { ...input });
-    if (answer) {
+    this.wxMessages.set(
+      input.dedup_key,
+      admitted || !caps
+        ? { ...input }
+        : { ...input, answer_id: null, reply_body: caps.cappedReplyBody, status: "replied" },
+    );
+    if (admitted && answer) {
       this.answers.set(answer.token_hash, { ...answer, body: null, view_count: 0, retry_count: 0 });
     }
-    if (task) {
+    if (admitted && task) {
       this.aiTasks.set(task.task_id, {
         ...task,
         status: "pending",
@@ -2359,8 +2528,8 @@ export class MemoryShopDb implements ShopDb {
         finished_at: null,
       });
     }
+    return admitted;
   }
-
   async getAnswerByTokenHash(token_hash: string): Promise<AnswerRow | null> {
     const row = this.answers.get(token_hash);
     return row ? { ...row } : null;
@@ -2385,32 +2554,47 @@ export class MemoryShopDb implements ShopDb {
     return null;
   }
 
-  async markTaskProcessing(task_id: string): Promise<number> {
+  async markTaskProcessing(
+    task_id: string,
+    nowMs: number = Date.now(),
+    leaseMs: number = 10 * 60 * 1000,
+  ): Promise<{ claimed: boolean; attempts: number }> {
+    // 2026-12-24 audit: conditional claim, no await between check and
+    // mutation — mirrors the D1 UPDATE (see D1ShopDb).
     const row = this.aiTasks.get(task_id);
-    if (!row) return 0;
+    if (!row) return { claimed: false, attempts: 0 };
+    const claimable =
+      row.status === "pending" ||
+      (row.status === "processing" && row.created_at <= nowMs - leaseMs);
+    if (!claimable) return { claimed: false, attempts: row.attempts };
     row.status = "processing";
     row.attempts += 1;
-    return row.attempts;
+    row.created_at = nowMs;
+    return { claimed: true, attempts: row.attempts };
   }
 
   async finishAiAnswer(
     token_hash: string,
     outcome: { status: "ready"; body: string } | { status: "failed" },
     nowMs: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    // 2026-12-24 audit: only a 'pending' answer can be finished; a
+    // ready/failed answer (and its task) is never overwritten.
     const answer = this.answers.get(token_hash);
-    if (answer) {
-      answer.status = outcome.status;
-      if (outcome.status === "ready") answer.body = outcome.body;
-    }
+    if (!answer || answer.status !== "pending") return false;
+    answer.status = outcome.status;
+    if (outcome.status === "ready") answer.body = outcome.body;
     for (const task of this.aiTasks.values()) {
-      if (task.answer_id === token_hash) {
+      if (
+        task.answer_id === token_hash &&
+        (task.status === "pending" || task.status === "processing")
+      ) {
         task.status = outcome.status === "ready" ? "done" : "failed";
         task.finished_at = nowMs;
       }
     }
+    return true;
   }
-
   async countAnswersCreatedSince(openidHash: string | null, sinceMs: number): Promise<number> {
     let n = 0;
     for (const a of this.answers.values()) {
